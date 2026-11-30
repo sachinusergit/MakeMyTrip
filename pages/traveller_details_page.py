@@ -387,7 +387,7 @@ class TravellerDetailsPage(BasePage):
     def _type_digits(self, value):
         for ch in str(value):
             self.driver.press_keycode(7 + int(ch))
-            time.sleep(0.08)
+            time.sleep(0.15)
 
     def _type_letters(self, value):
         for i, ch in enumerate(value):
@@ -439,9 +439,20 @@ class TravellerDetailsPage(BasePage):
         return False
 
     def add_contact(self, email):
+        if not self._form_open() and self._email_visible(email):
+            log.info('CONTACT EMAIL ALREADY PRESENT: %s', email)
+            return
         for _ in range(4):
             if self._form_open():
-                self._confirm()
+                if self._find_displayed(CONTACT_CONFIRM):
+                    fields = self._edit_fields()
+                    if fields and self._text(fields[0]) == email:
+                        self._tap(self._find_displayed(CONTACT_CONFIRM))
+                else:
+                    self._close_form()
+            if not self._form_open() and self._email_visible(email):
+                log.info('CONTACT EMAIL ADDED: %s', email)
+                return
             el = self._find_displayed(EMAIL_CTA)
             if not el:
                 self._nudge_main()
@@ -466,15 +477,25 @@ class TravellerDetailsPage(BasePage):
             self._tap(confirm)
             deadline = time.time() + 8
             while time.time() < deadline:
-                if not self._form_open():
-                    try:
-                        if email in (self.driver.page_source or ''):
-                            log.info('CONTACT EMAIL ADDED: %s', email)
-                            return
-                    except Exception:
-                        pass
+                if not self._form_open() and self._email_visible(email):
+                    log.info('CONTACT EMAIL ADDED: %s', email)
+                    return
                 time.sleep(0.4)
         raise AssertionError(f'Could not add contact email {email}')
+
+    def _email_visible(self, email):
+        try:
+            elements = self.driver.find_elements(
+                AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().textContains("{email}")')
+        except Exception:
+            return False
+        for el in elements:
+            try:
+                if el.is_displayed() and email in (el.text or ''):
+                    return True
+            except Exception:
+                continue
+        return False
 
     def continue_next(self):
         self._hide_keyboard_safe()

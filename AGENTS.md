@@ -29,6 +29,7 @@ These requirements must always be honored when working on or running this projec
    - Tap "Add Email ID"; the sheet shows Email (`com.makemytrip:id/et_passport_number`) + mobile + CONFIRM (`com.makemytrip:id/contact_details_confirm_cta`).
    - Set the email with `element.send_keys(email)` WITHOUT tapping the field first. Tapping the field opens the IME, and `driver.hide_keyboard()` / BACK / ESC all dismiss the sheet and lose the email.
    - Tap CONFIRM by id (`contact_details_confirm_cta`) and verify the email text appears on the page.
+   - The app remembers the email from previous runs: if "Booking details will be sent to" already shows it, skip adding and treat as success. If a stray traveller form is open, close it (do NOT confirm it). Implementation: `add_contact` / `_email_visible`.
 
 ## Verified end-to-end flow (last successful live run)
 1. Launch app -> dismiss every promo/popup overlay (home "Travel Ka Muhurat Sale / EXPLORE OFFERS" etc.) -> tap "Flights" tile -> flight search form.
