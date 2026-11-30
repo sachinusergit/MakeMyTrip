@@ -134,7 +134,7 @@ def step_to_pay(context):
 
 @when('user proceeds to pay and confirms review details')
 def step_confirm(context):
-    context.review.proceed_to_pay()
+    assert context.review.proceed_to_pay(), 'Payment page not reached'
     try:
         context.review.confirm_and_continue()
     except Exception as e:
@@ -152,3 +152,5 @@ def step_capture(context):
     except Exception as e:
         log.warning('Payment details not captured: %s', e)
     assert path.exists(), f'Capture missing: {path}'
+    if not getattr(context.review, 'sold_out', False):
+        assert context.review._payment_page_visible(), 'Payment page not reached'

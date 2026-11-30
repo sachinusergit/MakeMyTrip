@@ -46,6 +46,10 @@ def _capture(context, name, folder, attach_name):
 
 def before_all(context):
     _ensure_dirs()
+    try:
+        (REPORTS / 'fare_details.txt').unlink()
+    except FileNotFoundError:
+        pass
     log.info('Test run started. reports=%s logs=%s screenshots=%s', REPORTS, LOGS, ROOT / 'screenshots')
 
 def before_scenario(context, scenario):

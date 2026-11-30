@@ -1,8 +1,13 @@
 import re
 import time
+from pathlib import Path
+
 from pages.base_page import BasePage
 from appium.webdriver.common.appiumby import AppiumBy
 from utils.waits import swipe
+
+ROOT = Path(__file__).resolve().parents[1]
+FARE_DETAILS = ROOT / 'reports' / 'fare_details.txt'
 
 class BookingPage(BasePage):
     VIEW_DETAILS = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textMatches("(?i)^view flight details$")')
@@ -189,6 +194,8 @@ class BookingPage(BasePage):
         if self.exists(self.L.FARE_ICON, 5):
             self.click(self.L.FARE_ICON)
             time.sleep(1.5)
+            entries = self.capture_text_entries()
+            self.store_details(FARE_DETAILS, 'TRIP DETAILS FARE INFO', entries)
             self.click_in_app_close(wait=3)
             time.sleep(0.5)
         for txt in ('VIEW FLIGHT & FARE DETAILS', 'VIEW FLIGHT'):

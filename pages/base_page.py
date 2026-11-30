@@ -88,6 +88,43 @@ class BasePage:
             except Exception:
                 continue
         return False
+    def capture_text_entries(self):
+        entries = []
+        seen = set()
+        try:
+            elements = self.driver.find_elements(
+                AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textMatches(".+")')
+        except Exception:
+            return entries
+        for el in elements:
+            try:
+                if not el.is_displayed():
+                    continue
+                t = (el.text or '').strip()
+                if not t or len(t) > 200 or t in seen:
+                    continue
+                seen.add(t)
+                r = el.rect
+                entries.append((r['y'], r['x'], t))
+            except Exception:
+                continue
+        entries.sort(key=lambda x: (x[0], x[1]))
+        return entries
+
+    def store_details(self, path, title, entries, append=True):
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            lines = [f'{title} - {time.strftime("%Y-%m-%d %H:%M:%S")}', '=' * 60]
+            lines += [f'[{y:>5},{x:>4}] {t}' for y, x, t in entries]
+            mode = 'a' if append and path.exists() else 'w'
+            with open(path, mode, encoding='utf-8') as f:
+                f.write('\n'.join(lines) + '\n\n')
+            log.info('DETAILS stored: %s (%s elements)', path, len(entries))
+            return True
+        except Exception as e:
+            log.warning('Store details failed (%s): %s', path, e)
+            return False
+
     def type(self, by, value): type_text(self.driver, by, value, self.cfg.get('explicit_wait',20))
     def visible(self, by): return wait_visible(self.driver, by, self.cfg.get('explicit_wait',20))
     def exists(self, by, timeout=5): return exists(self.driver, by, timeout)

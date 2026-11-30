@@ -13,6 +13,7 @@ log = get_logger()
 ROOT = Path(__file__).resolve().parents[1]
 TOAST_LOG = ROOT / 'logs' / 'toasts.log'
 TOAST_SHOTS = ROOT / 'reports' / 'toasts'
+FARE_DETAILS = ROOT / 'reports' / 'fare_details.txt'
 
 ET = (AppiumBy.ID, 'com.makemytrip:id/et_passport_number')
 DOB_INPUT = (AppiumBy.ID, 'com.makemytrip:id/et_date_of_birth')
@@ -793,6 +794,7 @@ class TravellerDetailsPage(BasePage):
 
     def continue_next(self):
         self._hide_keyboard_safe()
+        self._capture_footer_fare()
         for _ in range(3):
             el = self._bottom_element(self.L.CONTINUE)
             if not el:
@@ -808,6 +810,28 @@ class TravellerDetailsPage(BasePage):
                     return
                 time.sleep(0.3)
         raise AssertionError('CONTINUE did not advance from traveller details')
+
+    def _capture_footer_fare(self):
+        icon = self._find_displayed((AppiumBy.ID, 'com.makemytrip:id/review_fare_footer_image'))
+        if not icon:
+            log.warning('Footer fare info icon not found; skipping fare capture')
+            return False
+        before = {t for _, _, t in self.capture_text_entries()}
+        self._tap(icon)
+        time.sleep(1.5)
+        entries = self.capture_text_entries()
+        opened = {t for _, _, t in entries}
+        if opened == before:
+            log.warning('Footer fare info dialog did not open')
+            return False
+        self.store_details(FARE_DETAILS, 'TRAVELLER DETAILS FARE INFO', entries)
+        for _ in range(3):
+            if self.click_in_app_close(wait=2):
+                time.sleep(0.6)
+                if {t for _, _, t in self.capture_text_entries()} != opened:
+                    log.info('Footer fare info stored and closed')
+                    return True
+        return False
 
     def _bottom_element(self, by):
         try:

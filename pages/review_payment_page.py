@@ -21,8 +21,15 @@ DISMISS_LABELS = ('NO THANKS', 'No Thanks', 'NOT NOW', 'Not Now', 'SKIP', 'Skip'
 
 
 class ReviewPaymentPage(BasePage):
+    TICKET_CHANGES_HINT = (AppiumBy.ANDROID_UIAUTOMATOR,
+                           'new UiSelector().textContains("Changes in Ticket Inclusions")')
+    CONTINUE_TO_PAY = (AppiumBy.ANDROID_UIAUTOMATOR,
+                       'new UiSelector().textMatches("(?i)^continue to pay$")')
+
     def continue_until_proceed_to_pay(self, max_clicks=20):
         for _ in range(max_clicks):
+            if self._handle_ticket_inclusion_changes():
+                continue
             if self._handle_sold_out():
                 return True
             if self.exists(self.L.PROCEED_TO_PAY, 2):
@@ -59,6 +66,8 @@ class ReviewPaymentPage(BasePage):
         log.info('Clicked PROCEED TO PAYMENT')
         time.sleep(2)
         for _ in range(max_steps):
+            if self._handle_ticket_inclusion_changes():
+                continue
             if self._payment_page_visible():
                 log.info('PAYMENT PAGE reached')
                 self.dump_payment_details()
@@ -84,29 +93,69 @@ class ReviewPaymentPage(BasePage):
                 self.driver.save_screenshot(str(PAYMENT_SHOT))
             except Exception as e:
                 log.warning('Payment page screenshot failed: %s', e)
-            entries = []
-            seen = set()
-            for el in self.driver.find_elements(AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textMatches(".+")'):
-                try:
-                    if not el.is_displayed():
-                        continue
-                    t = (el.text or '').strip()
-                    if not t or len(t) > 200 or t in seen:
-                        continue
-                    seen.add(t)
-                    r = el.rect
-                    entries.append((r['y'], r['x'], t))
-                except Exception:
-                    continue
-            entries.sort(key=lambda x: (x[0], x[1]))
+            base = self.capture_text_entries()
+            expanded = self._toggle_total_due()
             lines = [f'PAYMENT PAGE DETAILS - {time.strftime("%Y-%m-%d %H:%M:%S")}', '=' * 60]
-            lines += [f'[{y:>5},{x:>4}] {t}' for y, x, t in entries]
+            lines += [f'[{y:>5},{x:>4}] {t}' for y, x, t in base]
+            if expanded:
+                lines += ['', 'TOTAL DUE - EXPANDED FARE BREAKUP', '=' * 60]
+                lines += [f'[{y:>5},{x:>4}] {t}' for y, x, t in expanded]
             PAYMENT_DETAILS.write_text('\n'.join(lines) + '\n', encoding='utf-8')
-            log.info('PAYMENT DETAILS stored: %s (%s elements)', PAYMENT_DETAILS, len(entries))
-            return entries
+            log.info('PAYMENT DETAILS stored: %s (%s elements, expanded=%s)',
+                     PAYMENT_DETAILS, len(base), len(expanded))
+            return base
         except Exception as e:
             log.warning('Payment details capture failed: %s', e)
             return []
+
+    def _toggle_total_due(self):
+        el = None
+        try:
+            for e in self.driver.find_elements(
+                    AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textContains("Total Due")'):
+                if e.is_displayed():
+                    el = e
+                    break
+        except Exception:
+            el = None
+        if el is None:
+            log.warning('Total Due text not found; skipping breakup expand')
+            return None
+        try:
+            r = el.rect
+            size = self.driver.get_window_size()
+            pos = (size['width'] - 60, r['y'] + r['height'] // 2)
+            best, best_dx = None, None
+            try:
+                candidates = self.driver.find_elements(
+                    AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().clickable(true)')
+            except Exception:
+                candidates = []
+            for c in candidates:
+                try:
+                    if not c.is_displayed():
+                        continue
+                    cr = c.rect
+                    cy = cr['y'] + cr['height'] // 2
+                    if abs(cy - (r['y'] + r['height'] // 2)) <= 70 and cr['x'] >= r['x'] + r['width'] - 20:
+                        dx = cr['x'] - (r['x'] + r['width'])
+                        if best_dx is None or dx < best_dx:
+                            best, best_dx = c, dx
+                except Exception:
+                    continue
+            if best is not None:
+                br = best.rect
+                pos = (br['x'] + br['width'] // 2, br['y'] + br['height'] // 2)
+            self.driver.tap([pos], 100)
+            time.sleep(1.2)
+            expanded = self.capture_text_entries()
+            self.driver.tap([pos], 100)
+            time.sleep(1.0)
+            log.info('Total Due breakup expanded/collapsed (%s elements)', len(expanded))
+            return expanded
+        except Exception as e:
+            log.warning('Total Due expand/collapse failed: %s', e)
+            return None
 
     def _skip_optional_extras(self, scroll_review=False):
         if self.exists(self.L.TRIP_SECURE_DECLINE, 1):
@@ -141,9 +190,42 @@ class ReviewPaymentPage(BasePage):
                 return True
         return False
 
+    def _handle_ticket_inclusion_changes(self):
+        if not self.exists(self.TICKET_CHANGES_HINT, 1):
+            return False
+        log.info('"Look Out For Changes in Ticket Inclusions" dialog detected')
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            el = self._find_displayed(self.CONTINUE_TO_PAY)
+            if el:
+                self._tap_el(el)
+                log.info('Clicked Continue to Pay (ticket inclusions dialog)')
+                time.sleep(1.5)
+                return True
+            self._nudge_scroll()
+        log.warning('Continue to Pay not found in inclusions dialog')
+        return False
+
+    def _find_displayed(self, by):
+        try:
+            for el in self.driver.find_elements(*by):
+                if el.is_displayed():
+                    return el
+        except Exception:
+            pass
+        return None
+
+    def _tap_el(self, el):
+        try:
+            el.click()
+        except Exception:
+            r = el.rect
+            self.driver.tap([(r['x'] + r['width'] // 2, r['y'] + r['height'] // 2)], 80)
+
     def _handle_sold_out(self):
         if not self.exists(self.L.SOLD_OUT, 1):
             return False
+        self.sold_out = True
         texts = sorted(t for t in self._visible_texts() if len(t) <= 80)
         message = ' | '.join(texts) if texts else 'Sold out!'
         SOLD_SHOTS.mkdir(parents=True, exist_ok=True)
