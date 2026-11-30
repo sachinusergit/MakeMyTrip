@@ -100,15 +100,26 @@ def step_fill_travellers(context):
     log.info('TRAVELLER DATA: from %s', data['source'])
     td = TravellerDetailsPage(context.driver)
     td.wait_loaded()
-    for person in data['adults']:
-        td.add_adult(person['first'], person['last'], person['gender'])
-        log.info('ADDED ADULT: %s %s (%s)', person['first'], person['last'], person['gender'])
-    for person in data['children']:
-        td.add_child(person['first'], person['last'], person['gender'])
-        log.info('ADDED CHILD: %s %s (%s)', person['first'], person['last'], person['gender'])
-    for infant in data['infants']:
-        td.add_infant(infant['first'], infant['last'], infant['dob'], infant['gender'])
-        log.info('ADDED INFANT: %s %s dob=%s', infant['first'], infant['last'], infant['dob'].isoformat())
+    adults, children, infants = data['adults'], data['children'], data['infants']
+    td.confirm_existing_section('adult', len(adults))
+    for person in adults:
+        td.add_adult(person['first'], person['last'], person['gender'], total=len(adults))
+        log.info('ADDED/CONFIRMED ADULT: %s %s (%s)', person['first'], person['last'], person['gender'])
+    if adults:
+        td.verify_section('adult', len(adults), f"{adults[0]['first']} {adults[0]['last']}")
+    td.confirm_existing_section('child', len(children))
+    for person in children:
+        td.add_child(person['first'], person['last'], person['gender'], total=len(children))
+        log.info('ADDED/CONFIRMED CHILD: %s %s (%s)', person['first'], person['last'], person['gender'])
+    if children:
+        td.verify_section('child', len(children), f"{children[0]['first']} {children[0]['last']}")
+    infant_dob = infants[0]['dob'] if infants else None
+    td.confirm_existing_section('infant', len(infants), dob=infant_dob)
+    for infant in infants:
+        td.add_infant(infant['first'], infant['last'], infant['dob'], infant['gender'], total=len(infants))
+        log.info('ADDED/CONFIRMED INFANT: %s %s dob=%s', infant['first'], infant['last'], infant['dob'].isoformat())
+    if infants:
+        td.verify_section('infant', len(infants), f"{infants[0]['first']} {infants[0]['last']}")
     for extra in data.get('extra_infants') or []:
         td.try_add_extra_infant(extra['first'], extra['last'])
     td.add_contact(data['email'])

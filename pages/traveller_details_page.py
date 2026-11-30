@@ -20,6 +20,8 @@ CONFIRM = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("CONFIRM")')
 CONTACT_CONFIRM = (AppiumBy.ID, 'com.makemytrip:id/contact_details_confirm_cta')
 ADD_SECTION = (AppiumBy.ID, 'com.makemytrip:id/paxDetailsScrollableContents')
 PAX_TITLE = (AppiumBy.ID, 'com.makemytrip:id/paxTitle')
+PAX_COUNT = (AppiumBy.ID, 'com.makemytrip:id/paxNeedToAdd')
+PAX_NAME = (AppiumBy.ID, 'com.makemytrip:id/gst_title')
 NUMBER_PICKERS = (AppiumBy.ID, 'android:id/numberpicker_input')
 EMAIL_CTA = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("Add Email ID")')
 ADD_TEXT = {'adult': '+ ADD NEW ADULT', 'child': '+ ADD NEW CHILD', 'infant': '+ ADD NEW INFANT'}
@@ -35,6 +37,10 @@ OK_LABELS = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textMatches("(?i)^(
 
 class TravellerDetailsPage(BasePage):
 
+    def __init__(self, driver):
+        super().__init__(driver)
+        self._ticked = set()
+
     def wait_loaded(self, timeout=45):
         deadline = time.time() + timeout
         while time.time() < deadline:
@@ -43,14 +49,62 @@ class TravellerDetailsPage(BasePage):
             time.sleep(1)
         raise AssertionError('Traveller details page did not load')
 
-    def add_adult(self, first, last, gender):
-        self._add_person('adult', first, last, gender)
+    def add_adult(self, first, last, gender, total=2):
+        self._add_person('adult', first, last, gender, total=total)
 
-    def add_child(self, first, last, gender):
-        self._add_person('child', first, last, gender)
+    def add_child(self, first, last, gender, total=3):
+        self._add_person('child', first, last, gender, total=total)
 
-    def add_infant(self, first, last, dob, gender='FEMALE'):
-        self._add_person('infant', first, last, gender, dob=dob)
+    def add_infant(self, first, last, dob, gender='FEMALE', total=1):
+        self._add_person('infant', first, last, gender, dob=dob, total=total)
+
+    def confirm_existing_section(self, kind, total, dob=None):
+        self._scroll_to_header(kind)
+        if kind == 'infant' and dob is not None:
+            rows = self._section_rows('infant')
+            if rows:
+                first, _, last = rows[0].partition(' ')
+                self._confirm_existing('infant', first, last, dob=dob)
+        processed = set()
+        for _ in range(total * 2 + 4):
+            self._scroll_to_header(kind)
+            count = self._section_count(total)
+            if count is not None and count >= total:
+                log.info('%s SECTION COMPLETE: %d/%d added', kind.upper(), count, total)
+                return True
+            rows = [r for r in self._section_rows(kind) if r not in processed]
+            if not rows:
+                self._scroll_down()
+                rows = [r for r in self._section_rows(kind) if r not in processed]
+                if not rows:
+                    break
+            name = rows[0]
+            processed.add(name)
+            first, _, last = name.partition(' ')
+            self._confirm_existing(kind, first, last, dob=dob if kind == 'infant' else None)
+        count = self._section_count(total)
+        if count is not None and count >= total:
+            log.info('%s SECTION COMPLETE: %d/%d added', kind.upper(), count, total)
+            return True
+        log.warning('%s section not full: %s/%s added', kind, count, total)
+        return False
+
+    def verify_section(self, kind, total, first=None):
+        count = None
+        for _ in range(3):
+            self._scroll_to_header(kind)
+            count = self._section_count(total)
+            if count is not None and count >= total:
+                log.info('%s SECTION COMPLETE: %d/%d added', kind.upper(), count, total)
+                return
+            if first:
+                self._scroll_to_name(first)
+                count = self._section_count(total)
+                if count is not None and count >= total:
+                    log.info('%s SECTION COMPLETE: %d/%d added', kind.upper(), count, total)
+                    return
+            self._nudge_main()
+        raise AssertionError(f'{kind} section incomplete: {count}/{total} added')
 
     def try_add_extra_infant(self, first, last):
         toast = None
@@ -175,9 +229,15 @@ class TravellerDetailsPage(BasePage):
                     return True
         return not self._form_open()
 
-    def _add_person(self, kind, first, last, gender, dob=None):
-        if self._person_present(first, last):
+    def _add_person(self, kind, first, last, gender, dob=None, total=None):
+        if self._form_open():
+            self._close_form()
+        if f'{first} {last}' in self._ticked:
             return
+        if self._person_present(first, last):
+            if self._confirm_existing(kind, first, last, dob=dob):
+                return
+            log.warning('Could not confirm existing %s %s; adding instead', kind, first, last)
         for attempt in range(1, 4):
             if not self._form_open():
                 self._open_form(kind)
@@ -191,8 +251,240 @@ class TravellerDetailsPage(BasePage):
                 return
         raise AssertionError(f'Could not add {kind} {first} {last}')
 
+    def _confirm_existing(self, kind, first, last, dob=None):
+        name = f'{first} {last}'
+        for attempt in range(1, 4):
+            if self._form_open():
+                self._close_form()
+            if not self._tap_pencil(name):
+                log.warning('Pencil not found for existing %s %s (attempt %d)', kind, name, attempt)
+                self._nudge_main()
+                continue
+            if not self._wait_form(True, 6):
+                log.warning('Form did not open for existing %s %s (attempt %d)', kind, name, attempt)
+                continue
+            if kind == 'infant' and dob is not None:
+                if not self._fill_dob(dob):
+                    log.warning('DOB update failed for existing infant %s', name)
+                    self._close_form()
+                    continue
+            self._confirm()
+            if self._wait_form(False, 8):
+                self._ticked.add(name)
+                log.info('EXISTING %s CONFIRMED: %s', kind.upper(), name)
+                return True
+            log.warning('Form did not close for existing %s %s (attempt %d)', kind, name, attempt)
+        return False
+
+    def _tap_pencil(self, name):
+        for _ in range(3):
+            if self._myra_open():
+                self._close_myra()
+            el = self._name_row(name)
+            if el is None:
+                if not self._scroll_to_name(name):
+                    return False
+                el = self._name_row(name)
+            if el is None:
+                return False
+            r = el.rect
+            size = self.driver.get_window_size()
+            cy = r['y'] + r['height'] // 2
+            if cy > size['height'] * 0.62:
+                self._scroll_down(0.35)
+                continue
+            if cy < size['height'] * 0.18:
+                self._scroll_up(0.35)
+                continue
+            try:
+                self.driver.tap([(size['width'] - 100, cy)], 80)
+            except Exception:
+                return False
+            time.sleep(0.5)
+            if self._myra_open():
+                self._close_myra()
+                continue
+            if self._form_open():
+                return True
+            self._scroll_down(0.2)
+        return self._form_open()
+
+    def _myra_open(self):
+        return self._find_displayed(
+            (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().description("Close Myra")')) is not None
+
+    def _close_myra(self):
+        el = self._find_displayed(
+            (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().description("Close Myra")'))
+        if el:
+            self._tap(el)
+            time.sleep(0.6)
+            return True
+        return False
+
+    def _name_row(self, name):
+        try:
+            elements = self.driver.find_elements(*PAX_NAME)
+        except Exception:
+            return None
+        for el in elements:
+            try:
+                if el.is_displayed() and (el.text or '').strip() == name:
+                    return el
+            except Exception:
+                continue
+        return None
+
+    def _scroll_to_name(self, name):
+        if self._name_row(name) is not None:
+            return True
+        sel = (
+            AppiumBy.ANDROID_UIAUTOMATOR,
+            'new UiScrollable(new UiSelector().resourceId("com.makemytrip:id/paxDetailsScrollableContents"))'
+            f'.scrollIntoView(new UiSelector().text("{name}"))',
+        )
+        try:
+            self.driver.find_element(*sel)
+            time.sleep(0.3)
+            if self._name_row(name) is not None:
+                return True
+        except Exception:
+            pass
+        if self._scroll_to_top():
+            try:
+                self.driver.find_element(*sel)
+                time.sleep(0.3)
+                return self._name_row(name) is not None
+            except Exception:
+                return False
+        return False
+
+    def _scroll_up(self, percent=0.8):
+        s = self.driver.get_window_size()
+        try:
+            self.driver.execute_script('mobile: scrollGesture', {
+                'left': 0, 'top': int(s['height'] * 0.16),
+                'width': s['width'], 'height': int(s['height'] * 0.62),
+                'direction': 'up', 'percent': percent})
+            time.sleep(0.4)
+            return True
+        except Exception:
+            return False
+
+    def _scroll_to_top(self):
+        for _ in range(5):
+            if 'adult' in self._header_bounds():
+                return True
+            if not self._scroll_up():
+                break
+        return 'adult' in self._header_bounds()
+
+    def _scroll_to_header(self, kind):
+        pattern = {'adult': 'ADULT', 'child': 'CHILD', 'infant': 'INFANT'}[kind]
+        if self._header_bounds().get(kind):
+            return True
+        sel = (
+            AppiumBy.ANDROID_UIAUTOMATOR,
+            'new UiScrollable(new UiSelector().resourceId("com.makemytrip:id/paxDetailsScrollableContents"))'
+            f'.scrollIntoView(new UiSelector().textMatches("(?i)^{pattern}.*"))',
+        )
+        try:
+            self.driver.find_element(*sel)
+            time.sleep(0.3)
+            if self._header_bounds().get(kind):
+                return True
+        except Exception:
+            pass
+        for _ in range(5):
+            if not self._scroll_up():
+                break
+            if self._header_bounds().get(kind):
+                return True
+        return self._header_bounds().get(kind) is not None
+
+    def _header_bounds(self):
+        bounds = {}
+        for kind, pattern in (('adult', 'ADULT'), ('child', 'CHILD'), ('infant', 'INFANT')):
+            by = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().textMatches("(?i)^{pattern}.*")')
+            try:
+                elements = self.driver.find_elements(*by)
+            except Exception:
+                continue
+            for el in elements:
+                try:
+                    if el.is_displayed():
+                        r = el.rect
+                        bounds[kind] = (r['y'], r['y'] + r['height'])
+                        break
+                except Exception:
+                    continue
+        return bounds
+
+    def _section_rows(self, kind):
+        bounds = self._header_bounds()
+        if kind not in bounds:
+            return []
+        y0 = bounds[kind][1]
+        later = [b[0] for k, b in bounds.items() if k != kind and b[0] > y0]
+        y1 = min(later) if later else None
+        rows = []
+        try:
+            elements = self.driver.find_elements(*PAX_NAME)
+        except Exception:
+            return []
+        for el in elements:
+            try:
+                if not el.is_displayed():
+                    continue
+                text = (el.text or '').strip()
+                if not self._looks_like_name(text):
+                    continue
+                r = el.rect
+                cy = r['y'] + r['height'] // 2
+                if cy > y0 and (y1 is None or cy < y1):
+                    rows.append((cy, text))
+            except Exception:
+                continue
+        rows.sort()
+        return [text for _, text in rows]
+
+    @staticmethod
+    def _looks_like_name(text):
+        words = text.split()
+        return 1 <= len(words) <= 3 and all(w.replace("'", '').replace('-', '').isalpha() for w in words)
+
+    def _scroll_down(self, percent=0.8):
+        s = self.driver.get_window_size()
+        try:
+            self.driver.execute_script('mobile: scrollGesture', {
+                'left': 0, 'top': int(s['height'] * 0.16),
+                'width': s['width'], 'height': int(s['height'] * 0.62),
+                'direction': 'down', 'percent': percent})
+            time.sleep(0.4)
+            return True
+        except Exception:
+            return False
+
+    def _section_count(self, total):
+        try:
+            elements = self.driver.find_elements(*PAX_COUNT)
+        except Exception:
+            return None
+        for el in elements:
+            try:
+                if not el.is_displayed():
+                    continue
+                m = re.match(r'(\d+)\s*/\s*(\d+)', (el.text or '').strip())
+                if m and int(m.group(2)) == total:
+                    return int(m.group(1))
+            except Exception:
+                continue
+        return None
+
     def _person_present(self, first, last):
         full = f'{first} {last}'
+        if self._form_open():
+            return False
         candidates = (
             f'new UiSelector().textContains("{full}")',
             f'new UiSelector().textContains("{first}").textContains("{last}")',
@@ -200,8 +492,8 @@ class TravellerDetailsPage(BasePage):
         for sel in candidates:
             if self._find_displayed((AppiumBy.ANDROID_UIAUTOMATOR, sel)):
                 return True
-        if self._form_open():
-            return False
+        if self._scroll_to_name(full) and self._name_row(full) is not None:
+            return True
         try:
             src = self.driver.page_source or ''
         except Exception:
@@ -224,7 +516,7 @@ class TravellerDetailsPage(BasePage):
             'new UiScrollable(new UiSelector().resourceId("com.makemytrip:id/paxDetailsScrollableContents"))'
             f'.scrollIntoView(new UiSelector().text("{ADD_TEXT[kind]}"))',
         )
-        for _ in range(4):
+        for attempt in range(4):
             if self._form_open():
                 return
             el = None
@@ -236,6 +528,8 @@ class TravellerDetailsPage(BasePage):
                 self._tap(el)
                 if self._wait_form(True, 4):
                     return
+            if attempt == 1:
+                self._scroll_to_top()
             self._nudge_main()
         raise AssertionError(f'Add traveller form did not open for {kind}')
 
