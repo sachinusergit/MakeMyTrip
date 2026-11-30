@@ -23,6 +23,7 @@ Runner prerequisites:
 - Python 3.11+
 - Appium 2.x (`npm i -g appium && appium driver install uiautomator2`)
 - Android device/emulator connected via `adb devices` with the MakeMyTrip app installed
+- Device unlocked (no secure PIN/pattern lock); the suite wakes it and keeps the screen on via adb
 
 The workflow installs dependencies into `.venv`, starts Appium if it is not already running,
 verifies a device is connected, runs `run_tests.cmd android @mmt`, and uploads

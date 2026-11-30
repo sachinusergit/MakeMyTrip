@@ -79,6 +79,16 @@ class HomePage(BasePage):
         self.click(self.L.TRAVELLERS_CELL)
 
     def search_flights(self):
+        for attempt in range(1, 4):
+            try:
+                if self.exists(self.L.SEARCH_BUTTON, 5):
+                    self.click(self.L.SEARCH_BUTTON)
+                    return
+            except Exception as e:
+                log.warning('Search tap attempt %d failed: %s', attempt, e)
+            self.dismiss_popups()
+            self._close_overlays()
+            time.sleep(0.5)
         self.click(self.L.SEARCH_BUTTON)
 
     def select_date(self, day, month, year):
