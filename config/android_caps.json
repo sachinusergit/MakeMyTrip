@@ -1,0 +1,15 @@
+{
+  "platformName": "Android",
+  "appium:automationName": "UiAutomator2",
+  "appium:deviceName": "Android Device",
+  "appium:udid": "UOP7JVPJZ5YDTC69",
+  "appium:appPackage": "com.makemytrip",
+  "appium:appActivity": "com.mmt.travel.app.home.ui.SplashActivitySale",
+  "appium:noReset": true,
+  "appium:forceAppLaunch": true,
+  "appium:autoGrantPermissions": true,
+  "appium:ignoreHiddenApiPolicyError": true,
+  "appium:disableWindowAnimation": false,
+  "appium:skipServerInstallation": true,
+  "appium:newCommandTimeout": 300
+}

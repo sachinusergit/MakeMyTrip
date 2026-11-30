@@ -1,0 +1,76 @@
+name: Android BDD (self-hosted)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+  pull_request:
+
+concurrency:
+  group: mmt-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-bdd:
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create features\steps junction
+        shell: powershell
+        run: |
+          if (-not (Test-Path 'features\steps')) {
+            New-Item -ItemType Junction -Path 'features\steps' -Target (Join-Path $PWD 'steps') | Out-Null
+          }
+
+      - name: Set up Python venv
+        shell: powershell
+        run: |
+          if (-not (Test-Path '.venv\Scripts\python.exe')) { python -m venv .venv }
+          .\.venv\Scripts\python.exe -m pip install --upgrade pip
+          .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+      - name: Ensure Appium server
+        shell: powershell
+        run: |
+          $ok = $false
+          try { $s = Invoke-RestMethod -Uri 'http://127.0.0.1:4723/status' -TimeoutSec 3; $ok = $s.value.ready } catch {}
+          if (-not $ok) {
+            $appium = (Get-Command appium.cmd -ErrorAction SilentlyContinue).Source
+            if (-not $appium) { $appium = (Get-Command appium -ErrorAction SilentlyContinue).Source }
+            if (-not $appium) { $appium = (Get-Command npx.cmd -ErrorAction SilentlyContinue).Source }
+            if (-not $appium) { throw 'Appium not installed. Install Node.js, run: npm i -g appium && appium driver install uiautomator2' }
+            if ($appium -like '*npx.cmd') {
+              Start-Process -FilePath $appium -ArgumentList 'appium' -WindowStyle Hidden
+            } else {
+              Start-Process -FilePath $appium -WindowStyle Hidden
+            }
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Seconds 2
+              try { $s = Invoke-RestMethod -Uri 'http://127.0.0.1:4723/status' -TimeoutSec 3; if ($s.value.ready) { $ok = $true; break } } catch {}
+            }
+          }
+          if (-not $ok) { throw 'Appium server not ready at http://127.0.0.1:4723' }
+
+      - name: Verify Android device
+        shell: powershell
+        run: |
+          adb devices
+          $devices = (adb devices) | Select-String 'device$'
+          if (-not $devices) { throw 'No Android device/emulator connected via adb.' }
+
+      - name: Run BDD suite
+        shell: cmd
+        run: run_tests.cmd android @mmt
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mmt-artifacts-${{ github.run_id }}
+          path: |
+            reports/
+            screenshots/
+            logs/
+          if-no-files-found: ignore

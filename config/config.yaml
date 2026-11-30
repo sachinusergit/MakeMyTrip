@@ -1,0 +1,35 @@
+appium_server_url: "http://127.0.0.1:4723"
+explicit_wait: 5
+platform: android
+screenshot_on_failure_only: true
+report_dir: reports
+log_file: logs/automation.log
+
+traveller_data_file: "C:/Users/sachi/Downloads/data.xlsx"
+
+travellers:
+  adults: 2
+  children: 3
+  infants: 1
+  cabin: Premium Economy
+  adult1_first: Aman
+  adult1_last: Kumar
+  adult1_gender: MALE
+  adult2_first: Riya
+  adult2_last: Singh
+  adult2_gender: FEMALE
+  child1_first: Aarav
+  child1_last: Kumar
+  child1_gender: MALE
+  child2_first: Anaya
+  child2_last: Singh
+  child2_gender: FEMALE
+  child3_first: Vihaan
+  child3_last: Gupta
+  child3_gender: MALE
+  infant_first: InfantOne
+  infant_last: Test
+  infant_day: "14"
+  infant_month: Aug
+  infant_year: "2025"
+  email: reverify.mmt@mailinator.com

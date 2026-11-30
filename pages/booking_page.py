@@ -1,0 +1,200 @@
+import re
+import time
+from pages.base_page import BasePage
+from appium.webdriver.common.appiumby import AppiumBy
+from utils.waits import swipe
+
+class BookingPage(BasePage):
+    VIEW_DETAILS = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textMatches("(?i)^view flight details$")')
+    HIDE_DETAILS = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textMatches("(?i)^hide flight details$")')
+    EXPANDED_MARKERS = (
+        'complimentary beverages', 'usb available', 'streaming entertainment',
+        'layover', 'change of terminal', 'change of terminals', 'cabin class',
+    )
+
+    def verify_flight_details_toggle(self):
+        self._open_flight_details()
+        self._collapse_flight_details()
+        self._open_flight_details()
+
+    def _details_state(self):
+        try:
+            src = (self.driver.page_source or '').lower()
+        except Exception:
+            src = ''
+        if 'hide flight details' in src:
+            return 'expanded'
+        if 'view flight details' in src:
+            return 'collapsed'
+        if any(m in src for m in self.EXPANDED_MARKERS):
+            return 'expanded'
+        return 'unknown'
+
+    def _wait_details_state(self, expected, timeout=6):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self._details_state() == expected:
+                return True
+            time.sleep(0.5)
+        return self._details_state() == expected
+
+    def _tap_toggle(self, by):
+        size = self.driver.get_window_size()
+        min_y, max_y = int(size['height'] * 0.10), int(size['height'] * 0.72)
+        try:
+            elements = self.driver.find_elements(*by)
+        except Exception:
+            return False
+        for el in elements:
+            try:
+                r = el.rect
+                cx = r['x'] + r['width'] // 2
+                cy = r['y'] + r['height'] // 2
+                if r['height'] > 0 and r['width'] > 0 and min_y <= cy <= max_y and 0 <= cx < size['width']:
+                    self.driver.tap([(cx, cy)], 100)
+                    time.sleep(0.8)
+                    return True
+            except Exception:
+                continue
+        return False
+
+    def _open_flight_details(self):
+        for _ in range(6):
+            if self._details_state() == 'expanded':
+                return
+            if not self._tap_toggle(self.HIDE_DETAILS) and not self._tap_toggle(self.VIEW_DETAILS):
+                self._sheet_swipe_down()
+                continue
+            if self._wait_details_state('expanded', 5):
+                return
+            self._sheet_swipe_down()
+        raise AssertionError('Flight details did not expand')
+
+    def _collapse_flight_details(self):
+        for _ in range(6):
+            if self._details_state() == 'collapsed':
+                return
+            if not self._tap_toggle(self.HIDE_DETAILS) and not self._tap_toggle(self.VIEW_DETAILS):
+                self._sheet_swipe_up()
+                continue
+            if self._wait_details_state('collapsed', 5):
+                return
+            self._sheet_swipe_up()
+        raise AssertionError('Flight details did not collapse')
+
+    def select_premium_flex_onward_return(self):
+        self._select_premium_flex()
+        self._tap_text('RETURN')
+        self._select_premium_flex()
+
+    def _select_premium_flex(self):
+        text_by = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("Premium Flex")')
+        before = self._footer_total()
+        for attempt in range(8):
+            target = None
+            for el in self.driver.find_elements(*text_by):
+                try:
+                    r = el.rect
+                    if r['height'] > 0 and 280 < r['y'] < 1220:
+                        target = r
+                        break
+                except Exception:
+                    continue
+            if not target:
+                self._sheet_swipe_up()
+                continue
+            tap_x, tap_y = target['x'] + target['width'] // 2, target['y'] + target['height'] // 2
+            for rb in self.driver.find_elements(AppiumBy.CLASS_NAME, 'android.widget.RadioButton'):
+                try:
+                    rr = rb.rect
+                    if rr['height'] > 0 and abs(rr['y'] + rr['height'] // 2 - tap_y) < 60 and rr['x'] < target['x']:
+                        tap_x, tap_y = rr['x'] + rr['width'] // 2, rr['y'] + rr['height'] // 2
+                        break
+                except Exception:
+                    continue
+            self.driver.tap([(tap_x, tap_y)], 100)
+            time.sleep(1.0)
+            after = self._footer_total()
+            if before is None or after is None or after > before:
+                return
+            if attempt >= 2 and after == before:
+                return
+            before = after
+        raise AssertionError('Premium Flex not selected (total fare unchanged)')
+
+    def _sheet_swipe_up(self):
+        self._sheet_swipe(up=True)
+
+    def _sheet_swipe_down(self):
+        self._sheet_swipe(up=False)
+
+    def _sheet_swipe(self, up):
+        scrollables = self.driver.find_elements(AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().scrollable(true)')
+        target = None
+        for el in scrollables:
+            try:
+                r = el.rect
+            except Exception:
+                continue
+            if r['height'] > 400 and r['y'] >= 80 and r['y'] + r['height'] <= 1450:
+                target = r
+                break
+        if target:
+            x = target['x'] + target['width'] // 2
+            top = target['y'] + int(target['height'] * 0.25)
+            bottom = target['y'] + int(target['height'] * 0.78)
+        else:
+            size = self.driver.get_window_size()
+            x = size['width'] // 2
+            top = int(size['height'] * 0.38)
+            bottom = int(size['height'] * 0.72)
+        if up:
+            swipe(self.driver, x, bottom, x, top)
+        else:
+            swipe(self.driver, x, top, x, bottom)
+        time.sleep(0.8)
+
+    def _footer_total(self):
+        try:
+            src = self.driver.page_source
+        except Exception:
+            return None
+        nums = []
+        for m in re.finditer(r'text="([^"]*)"', src):
+            t = m.group(1)
+            if '₹' in t or '&#8377;' in t:
+                digits = re.sub(r'[^\d]', '', t)
+                if digits:
+                    nums.append(int(digits))
+        return max(nums) if nums else None
+
+    def _tap_text(self, text):
+        by = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{text}")')
+        el = self.visible(by)
+        rect = el.rect
+        self.driver.tap([(rect['x'] + rect['width'] // 2, rect['y'] + rect['height'] // 2)], 100)
+        time.sleep(1.0)
+
+    def continue_next(self):
+        el = self.visible(self.L.CONTINUE)
+        rect = el.rect
+        size = self.driver.get_window_size()
+        if rect['height'] >= 40 and rect['y'] + rect['height'] <= size['height'] - 8:
+            el.click()
+        else:
+            self.driver.tap([(int(size['width'] * 0.78), int(size['height'] * 0.94))], 100)
+        time.sleep(1.0)
+
+    def verify_policy_and_fare(self):
+        if self.exists(self.L.FARE_ICON, 5):
+            self.click(self.L.FARE_ICON)
+            time.sleep(1.5)
+            self.click_in_app_close(wait=3)
+            time.sleep(0.5)
+        for txt in ('VIEW FLIGHT & FARE DETAILS', 'VIEW FLIGHT'):
+            by = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().textContains("{txt}")')
+            if self.exists(by, 2):
+                self.click(by)
+                time.sleep(1)
+                self.click_in_app_close(wait=3)
+                break

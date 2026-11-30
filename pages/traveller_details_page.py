@@ -1,0 +1,475 @@
+import re
+import time
+from pathlib import Path
+
+from appium.webdriver.common.appiumby import AppiumBy
+from pages.base_page import BasePage
+from utils.logger import get_logger
+from utils.waits import swipe
+
+log = get_logger()
+
+ROOT = Path(__file__).resolve().parents[1]
+TOAST_LOG = ROOT / 'logs' / 'toasts.log'
+TOAST_SHOTS = ROOT / 'reports' / 'toasts'
+
+ET = (AppiumBy.ID, 'com.makemytrip:id/et_passport_number')
+DOB_INPUT = (AppiumBy.ID, 'com.makemytrip:id/et_date_of_birth')
+CONFIRM = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("CONFIRM")')
+CONTACT_CONFIRM = (AppiumBy.ID, 'com.makemytrip:id/contact_details_confirm_cta')
+ADD_SECTION = (AppiumBy.ID, 'com.makemytrip:id/paxDetailsScrollableContents')
+PAX_TITLE = (AppiumBy.ID, 'com.makemytrip:id/paxTitle')
+NUMBER_PICKERS = (AppiumBy.ID, 'android:id/numberpicker_input')
+EMAIL_CTA = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("Add Email ID")')
+ADD_TEXT = {'adult': '+ ADD NEW ADULT', 'child': '+ ADD NEW CHILD', 'infant': '+ ADD NEW INFANT'}
+TOASTS = (
+    (AppiumBy.XPATH, '//android.widget.Toast'),
+    (AppiumBy.XPATH, '//*[contains(@class, "Toast")]'),
+    (AppiumBy.CLASS_NAME, 'android.widget.Toast'),
+)
+PROCEED = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textMatches("(?i).*proceed.*pay.*")')
+
+OK_LABELS = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textMatches("(?i)^(ok|set|done|save)$")')
+
+
+class TravellerDetailsPage(BasePage):
+
+    def wait_loaded(self, timeout=45):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self._find_displayed(PAX_TITLE) or self._find_displayed(EMAIL_CTA):
+                return True
+            time.sleep(1)
+        raise AssertionError('Traveller details page did not load')
+
+    def add_adult(self, first, last, gender):
+        self._add_person('adult', first, last, gender)
+
+    def add_child(self, first, last, gender):
+        self._add_person('child', first, last, gender)
+
+    def add_infant(self, first, last, dob, gender='FEMALE'):
+        self._add_person('infant', first, last, gender, dob=dob)
+
+    def try_add_extra_infant(self, first, last):
+        toast = None
+        before = self._visible_texts()
+        try:
+            if self._form_open():
+                self._close_form()
+            el = self._find_displayed((AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{ADD_TEXT["infant"]}")'))
+            if not el:
+                scrolled = (
+                    AppiumBy.ANDROID_UIAUTOMATOR,
+                    'new UiScrollable(new UiSelector().resourceId("com.makemytrip:id/paxDetailsScrollableContents"))'
+                    f'.scrollIntoView(new UiSelector().text("{ADD_TEXT["infant"]}"))',
+                )
+                try:
+                    el = self.driver.find_element(*scrolled)
+                except Exception:
+                    el = None
+            if el:
+                self._tap(el)
+                self._save_toast_screenshot('extra_infant_attempt')
+                toast = self._capture_toast(2) or self._capture_new_warning(before, 6)
+            else:
+                log.warning('Extra infant CTA not found; skipping attempt')
+        except Exception as e:
+            log.warning('Extra infant attempt failed (ignored): %s', e)
+        try:
+            if self._form_open():
+                self._close_form()
+        except Exception:
+            pass
+        if toast:
+            self._store_toast(first, last, toast)
+        else:
+            log.warning('No toast shown for extra infant %s %s (ignored)', first, last)
+        return toast
+
+    def _visible_texts(self):
+        texts = set()
+        try:
+            elements = self.driver.find_elements(AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textMatches(".+")')
+        except Exception:
+            return texts
+        for el in elements:
+            try:
+                if el.is_displayed():
+                    t = (el.text or '').strip()
+                    if t:
+                        texts.add(t)
+            except Exception:
+                continue
+        return texts
+
+    def _capture_new_warning(self, before, timeout=6):
+        keywords = ('infant', 'maximum', 'limit', 'allowed', 'cannot', 'can not', "can't", 'only')
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            new = self._visible_texts() - before
+            for text in new:
+                low = text.lower()
+                if len(text) <= 120 and any(k in low for k in keywords):
+                    self._save_toast_screenshot('extra_infant_warning')
+                    return text
+            time.sleep(0.2)
+        return None
+
+    def _capture_toast(self, timeout=8):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            for by in TOASTS:
+                try:
+                    elements = self.driver.find_elements(*by)
+                except Exception:
+                    continue
+                for el in elements:
+                    text = self._text(el)
+                    if text:
+                        self._save_toast_screenshot()
+                        return text
+            time.sleep(0.25)
+        try:
+            src = self.driver.page_source or ''
+        except Exception:
+            return None
+        for m in re.finditer(r'<node\b[^>]*>', src):
+            tag = m.group(0)
+            if 'Toast' in tag:
+                t = re.search(r'\btext="([^"]+)"', tag)
+                if t:
+                    self._save_toast_screenshot()
+                    return t.group(1)
+        return None
+
+    def _store_toast(self, first, last, toast):
+        TOAST_LOG.parent.mkdir(parents=True, exist_ok=True)
+        line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} | extra_infant | {first} {last} | {toast}\n"
+        try:
+            with open(TOAST_LOG, 'a', encoding='utf-8') as f:
+                f.write(line)
+        except Exception:
+            pass
+        log.info('TOAST CAPTURED (extra infant %s %s): %s', first, last, toast)
+
+    def _save_toast_screenshot(self, prefix='extra_infant_toast'):
+        TOAST_SHOTS.mkdir(parents=True, exist_ok=True)
+        path = TOAST_SHOTS / f"{prefix}_{time.strftime('%Y%m%d_%H%M%S')}.png"
+        try:
+            self.driver.save_screenshot(str(path))
+        except Exception:
+            pass
+
+    def _close_form(self):
+        for by in (
+            (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().description("CLOSE")'),
+            (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().descriptionMatches("(?i)^(close|close sheet|dismiss)$")'),
+            (AppiumBy.ID, 'com.makemytrip:id/back_button'),
+        ):
+            el = self._find_displayed(by)
+            if el:
+                self._tap(el)
+                if self._wait_form(False, 3):
+                    return True
+        return not self._form_open()
+
+    def _add_person(self, kind, first, last, gender, dob=None):
+        if self._person_present(first, last):
+            return
+        for _ in range(3):
+            if not self._form_open():
+                self._open_form(kind)
+            self._pick_gender(gender)
+            self._fill_name(first, last)
+            if dob is not None:
+                self._fill_dob(dob)
+            self._confirm()
+            if self._wait_person_added(first, last, 15):
+                return
+        raise AssertionError(f'Could not add {kind} {first} {last}')
+
+    def _person_present(self, first, last):
+        full = f'{first} {last}'
+        candidates = (
+            f'new UiSelector().textContains("{full}")',
+            f'new UiSelector().textContains("{first}").textContains("{last}")',
+        )
+        for sel in candidates:
+            if self._find_displayed((AppiumBy.ANDROID_UIAUTOMATOR, sel)):
+                return True
+        if self._form_open():
+            return False
+        try:
+            src = self.driver.page_source or ''
+        except Exception:
+            return False
+        return full in src or (first in src and last in src)
+
+    def _wait_person_added(self, first, last, timeout=15):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if not self._form_open() and self._person_present(first, last):
+                return True
+            time.sleep(0.4)
+        return not self._form_open() and self._person_present(first, last)
+
+    def _open_form(self, kind):
+        self.wait_loaded(30)
+        by_text = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{ADD_TEXT[kind]}")')
+        scrolled = (
+            AppiumBy.ANDROID_UIAUTOMATOR,
+            'new UiScrollable(new UiSelector().resourceId("com.makemytrip:id/paxDetailsScrollableContents"))'
+            f'.scrollIntoView(new UiSelector().text("{ADD_TEXT[kind]}"))',
+        )
+        for _ in range(4):
+            if self._form_open():
+                return
+            el = None
+            try:
+                el = self.driver.find_element(*scrolled)
+            except Exception:
+                el = self._find_displayed(by_text)
+            if el:
+                self._tap(el)
+                if self._wait_form(True, 4):
+                    return
+            self._nudge_main()
+        raise AssertionError(f'Add traveller form did not open for {kind}')
+
+    def _form_open(self):
+        return self._find_displayed(ET) is not None
+
+    def _wait_form(self, open_state, timeout=5):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self._form_open() == open_state:
+                return True
+            time.sleep(0.3)
+        return self._form_open() == open_state
+
+    def _edit_fields(self):
+        try:
+            return [e for e in self.driver.find_elements(*ET) if e.is_displayed()]
+        except Exception:
+            return []
+
+    def _pick_gender(self, gender):
+        text = 'FEMALE' if str(gender).upper().startswith('F') else 'MALE'
+        by = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{text}")')
+        el = self._find_displayed(by)
+        if el:
+            self._tap(el)
+            time.sleep(0.2)
+
+    def _fill_name(self, first, last):
+        fields = self._edit_fields()
+        if len(fields) < 2:
+            return False
+        ok_first = self._type_field(fields[0], first)
+        ok_last = self._type_field(fields[1], last)
+        self._hide_keyboard()
+        return ok_first and ok_last
+
+    def _type_field(self, el, value):
+        value = str(value)
+        if self._text(el) == value:
+            return True
+        for _ in range(2):
+            try:
+                self._tap(el)
+                time.sleep(0.2)
+                try:
+                    el.clear()
+                except Exception:
+                    pass
+                el.send_keys(value)
+                time.sleep(0.3)
+                if self._text(el) == value:
+                    return True
+            except Exception:
+                time.sleep(0.3)
+        return False
+
+    def _fill_dob(self, dob):
+        el = self._find_displayed(DOB_INPUT)
+        if not el:
+            self._nudge_modal()
+            el = self._find_displayed(DOB_INPUT)
+        if not el:
+            return False
+        self._tap(el)
+        deadline = time.time() + 5
+        while time.time() < deadline and not self._number_pickers():
+            time.sleep(0.3)
+        pickers = self._number_pickers()
+        if not pickers:
+            return False
+        for index, value in enumerate((dob.day, dob.month, dob.year)):
+            if index >= len(pickers):
+                return False
+            picker = pickers[index]
+            try:
+                self._tap(picker)
+                time.sleep(0.2)
+                try:
+                    picker.clear()
+                except Exception:
+                    pass
+                picker.send_keys(str(value))
+                time.sleep(0.2)
+            except Exception:
+                return False
+        self._hide_keyboard()
+        ok = self._find_displayed(OK_LABELS)
+        if ok:
+            self._tap(ok)
+            time.sleep(0.5)
+        deadline = time.time() + 3
+        while time.time() < deadline and self._number_pickers():
+            time.sleep(0.3)
+        el = self._find_displayed(DOB_INPUT)
+        return bool(el and str(dob.year) in self._text(el))
+
+    def _number_pickers(self):
+        try:
+            return [e for e in self.driver.find_elements(*NUMBER_PICKERS) if e.is_displayed()]
+        except Exception:
+            return []
+
+    def _confirm(self):
+        for _ in range(4):
+            self._hide_keyboard()
+            el = self._find_displayed(CONFIRM)
+            if el:
+                self._tap(el)
+                if self._wait_form(False, 5):
+                    return True
+            else:
+                self._nudge_modal()
+            time.sleep(0.3)
+        return False
+
+    def add_contact(self, email):
+        for _ in range(4):
+            if self._form_open():
+                self._confirm()
+            el = self._find_displayed(EMAIL_CTA)
+            if not el:
+                self._nudge_main()
+                continue
+            self._tap(el)
+            if not self._wait_form(True, 6):
+                continue
+            fields = self._edit_fields()
+            if not fields:
+                continue
+            field = fields[0]
+            try:
+                field.send_keys(email)
+            except Exception:
+                self._close_form()
+                continue
+            if self._text(field) != email:
+                continue
+            confirm = self._find_displayed(CONTACT_CONFIRM) or self._find_displayed(CONFIRM)
+            if not confirm:
+                continue
+            self._tap(confirm)
+            deadline = time.time() + 8
+            while time.time() < deadline:
+                if not self._form_open():
+                    try:
+                        if email in (self.driver.page_source or ''):
+                            log.info('CONTACT EMAIL ADDED: %s', email)
+                            return
+                    except Exception:
+                        pass
+                time.sleep(0.4)
+        raise AssertionError(f'Could not add contact email {email}')
+
+    def continue_next(self):
+        self._hide_keyboard()
+        for _ in range(3):
+            el = self._bottom_element(self.L.CONTINUE)
+            if not el:
+                self._nudge_main()
+                continue
+            self._tap(el)
+            deadline = time.time() + 8
+            while time.time() < deadline:
+                if not self._find_displayed(PAX_TITLE):
+                    time.sleep(0.5)
+                    return
+                if self._find_displayed(PROCEED):
+                    return
+                time.sleep(0.3)
+        raise AssertionError('CONTINUE did not advance from traveller details')
+
+    def _bottom_element(self, by):
+        try:
+            elements = self.driver.find_elements(*by)
+        except Exception:
+            return None
+        best, best_y = None, -1
+        for el in elements:
+            try:
+                if not el.is_displayed():
+                    continue
+                r = el.rect
+                cy = r['y'] + r['height'] // 2
+                if cy > best_y:
+                    best, best_y = el, cy
+            except Exception:
+                continue
+        return best
+
+    def _find_displayed(self, by):
+        try:
+            elements = self.driver.find_elements(*by)
+        except Exception:
+            return None
+        for el in elements:
+            try:
+                if el.is_displayed():
+                    return el
+            except Exception:
+                continue
+        return None
+
+    def _text(self, el):
+        try:
+            return (el.text or '').strip()
+        except Exception:
+            return ''
+
+    def _tap(self, el):
+        try:
+            el.click()
+            return True
+        except Exception:
+            try:
+                r = el.rect
+                self.driver.tap([(r['x'] + r['width'] // 2, r['y'] + r['height'] // 2)], 80)
+                return True
+            except Exception:
+                return False
+
+    def _hide_keyboard(self):
+        try:
+            self.driver.hide_keyboard()
+        except Exception:
+            pass
+        time.sleep(0.2)
+
+    def _nudge_main(self):
+        s = self.driver.get_window_size()
+        swipe(self.driver, s['width'] // 2, int(s['height'] * 0.72),
+              s['width'] // 2, int(s['height'] * 0.48), duration_ms=250)
+        time.sleep(0.2)
+
+    def _nudge_modal(self):
+        s = self.driver.get_window_size()
+        swipe(self.driver, s['width'] // 2, int(s['height'] * 0.60),
+              s['width'] // 2, int(s['height'] * 0.42), duration_ms=250)
+        time.sleep(0.2)

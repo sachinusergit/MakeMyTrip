@@ -1,0 +1,9 @@
+{
+  "platformName": "iOS",
+  "appium:automationName": "XCUITest",
+  "appium:deviceName": "iPhone Simulator",
+  "appium:platformVersion": "17.0",
+  "appium:bundleId": "com.makemytrip.ios",
+  "appium:noReset": true,
+  "appium:newCommandTimeout": 300
+}
