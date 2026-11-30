@@ -1,3 +1,4 @@
+import calendar
 import re
 import time
 from pathlib import Path
@@ -177,13 +178,14 @@ class TravellerDetailsPage(BasePage):
     def _add_person(self, kind, first, last, gender, dob=None):
         if self._person_present(first, last):
             return
-        for _ in range(3):
+        for attempt in range(1, 4):
             if not self._form_open():
                 self._open_form(kind)
             self._pick_gender(gender)
             self._fill_name(first, last)
-            if dob is not None:
-                self._fill_dob(dob)
+            if dob is not None and not self._fill_dob(dob):
+                log.warning('DOB entry failed for %s %s (attempt %d)', first, last, attempt)
+                continue
             self._confirm()
             if self._wait_person_added(first, last, 15):
                 return
@@ -268,7 +270,7 @@ class TravellerDetailsPage(BasePage):
             return False
         ok_first = self._type_field(fields[0], first)
         ok_last = self._type_field(fields[1], last)
-        self._hide_keyboard()
+        self._hide_keyboard_safe()
         return ok_first and ok_last
 
     def _type_field(self, el, value):
@@ -297,39 +299,125 @@ class TravellerDetailsPage(BasePage):
             self._nudge_modal()
             el = self._find_displayed(DOB_INPUT)
         if not el:
+            log.warning('DOB field not found')
             return False
         self._tap(el)
-        deadline = time.time() + 5
-        while time.time() < deadline and not self._number_pickers():
-            time.sleep(0.3)
-        pickers = self._number_pickers()
-        if not pickers:
+        if not self._wait_pickers(6):
+            log.warning('DOB picker did not open')
             return False
-        for index, value in enumerate((dob.day, dob.month, dob.year)):
+        expected = (str(dob.day), calendar.month_abbr[dob.month], str(dob.year))
+        for attempt in range(1, 4):
+            for index in range(3):
+                self._set_picker_field(index, expected[index])
+            actual = [self._text(p) for p in self._number_pickers()]
+            if self._pickers_match(actual, expected):
+                break
+            log.warning('DOB picker values %s != %s (attempt %d)', actual, list(expected), attempt)
+            time.sleep(0.3)
+        else:
+            log.warning('Could not set DOB picker values to %s', expected)
+            self._close_picker()
+            return False
+        done = self._find_displayed(OK_LABELS)
+        if not done:
+            self._hide_keyboard_safe()
+            done = self._find_displayed(OK_LABELS)
+        if not done:
+            log.warning('DOB picker DONE/OK button not found')
+            self._close_picker()
+            return False
+        self._tap(done)
+        deadline = time.time() + 5
+        while time.time() < deadline and self._number_pickers():
+            time.sleep(0.3)
+        if self._number_pickers():
+            log.warning('DOB picker did not close')
+            self._close_picker()
+            return False
+        el = self._find_displayed(DOB_INPUT)
+        if not self._dob_matches(el, dob):
+            log.warning('DOB field mismatch: expected %s, got %r', dob.isoformat(), self._text(el) if el else None)
+            return False
+        log.info('DOB SET: %s', dob.isoformat())
+        return True
+
+    def _set_picker_field(self, index, expected):
+        for attempt in range(1, 4):
+            pickers = self._number_pickers()
             if index >= len(pickers):
                 return False
-            picker = pickers[index]
+            if self._picker_matches(self._text(pickers[index]), expected):
+                return True
             try:
+                picker = pickers[index]
                 self._tap(picker)
                 time.sleep(0.2)
                 try:
                     picker.clear()
                 except Exception:
                     pass
-                picker.send_keys(str(value))
-                time.sleep(0.2)
-            except Exception:
+                time.sleep(0.15)
+                if expected.isdigit():
+                    self._type_digits(expected)
+                else:
+                    self._type_letters(expected)
+                time.sleep(0.3)
+            except Exception as e:
+                log.warning('DOB picker field %d type failed: %s', index, e)
+            pickers = self._number_pickers()
+            if index < len(pickers) and self._picker_matches(self._text(pickers[index]), expected):
+                return True
+            current = self._text(pickers[index]) if index < len(pickers) else None
+            log.warning('DOB picker field %d value %r != %r (attempt %d)', index, current, expected, attempt)
+            time.sleep(0.2)
+        return False
+
+    def _picker_matches(self, text, expected):
+        text = (text or '').strip()
+        if expected.isdigit():
+            try:
+                return int(text) == int(expected)
+            except ValueError:
                 return False
-        self._hide_keyboard()
-        ok = self._find_displayed(OK_LABELS)
-        if ok:
-            self._tap(ok)
-            time.sleep(0.5)
-        deadline = time.time() + 3
-        while time.time() < deadline and self._number_pickers():
+        return text.lower() == expected.lower()
+
+    def _pickers_match(self, actual, expected):
+        return len(actual) >= 3 and all(self._picker_matches(actual[i], expected[i]) for i in range(3))
+
+    def _type_digits(self, value):
+        for ch in str(value):
+            self.driver.press_keycode(7 + int(ch))
+            time.sleep(0.08)
+
+    def _type_letters(self, value):
+        for i, ch in enumerate(value):
+            keycode = 29 + (ord(ch.lower()) - ord('a'))
+            self.driver.press_keycode(keycode, metastate=1 if i == 0 else None)
+            time.sleep(0.1)
+
+    def _wait_pickers(self, timeout):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self._number_pickers():
+                return True
             time.sleep(0.3)
-        el = self._find_displayed(DOB_INPUT)
-        return bool(el and str(dob.year) in self._text(el))
+        return False
+
+    def _dob_matches(self, el, dob):
+        text = self._text(el)
+        m = re.search(r'(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})', text)
+        if m:
+            return (int(m.group(1)), int(m.group(2)), int(m.group(3))) == (dob.day, dob.month, dob.year)
+        return text == f'{dob.day:02d}/{dob.month:02d}/{dob.year}'
+
+    def _close_picker(self):
+        for label in ('CANCEL', 'Cancel'):
+            el = self._find_displayed((AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{label}")'))
+            if el:
+                self._tap(el)
+                time.sleep(0.5)
+                return True
+        return False
 
     def _number_pickers(self):
         try:
@@ -339,7 +427,7 @@ class TravellerDetailsPage(BasePage):
 
     def _confirm(self):
         for _ in range(4):
-            self._hide_keyboard()
+            self._hide_keyboard_safe()
             el = self._find_displayed(CONFIRM)
             if el:
                 self._tap(el)
@@ -389,7 +477,7 @@ class TravellerDetailsPage(BasePage):
         raise AssertionError(f'Could not add contact email {email}')
 
     def continue_next(self):
-        self._hide_keyboard()
+        self._hide_keyboard_safe()
         for _ in range(3):
             el = self._bottom_element(self.L.CONTINUE)
             if not el:
@@ -455,12 +543,13 @@ class TravellerDetailsPage(BasePage):
             except Exception:
                 return False
 
-    def _hide_keyboard(self):
+    def _hide_keyboard_safe(self):
         try:
-            self.driver.hide_keyboard()
+            if self.driver.is_keyboard_shown():
+                self.driver.hide_keyboard()
+                time.sleep(0.2)
         except Exception:
             pass
-        time.sleep(0.2)
 
     def _nudge_main(self):
         s = self.driver.get_window_size()

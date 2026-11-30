@@ -19,7 +19,11 @@ These requirements must always be honored when working on or running this projec
    - Genders alternate MALE/FEMALE per row. Implementation: `utils/data_provider.py -> get_travellers()`.
 4. Travellers must be set to exact counts (subtract/add per row to reach 2 adults / 3 children / 1 infant); never only add, since app state persists between runs.
 5. Fill ALL travellers (adults, then children, then infants) and the email contact BEFORE tapping the footer CONTINUE on the traveller details page. Never clear/retype already-entered names; verify by name presence, not by counters.
-6. Infant DOB must be a random date inside the valid infant window (approx. 20-690 days ago; app allows "15 days - 2 Yrs"). Use the date picker (`android:id/numberpicker_input`).
+6. Infant DOB must be a random date that is VALID AT TRAVEL and must change on every run. `utils/data_provider.py -> _random_infant_dob(travel_date)` returns a date in `[departure - 729 days, today - 20 days]` (infant < 2 years on the travel date, at least 20 days old, never in the future). `steps/booking_steps.py` stores `context.departure` and passes it to `get_travellers()`.
+   - Date picker (`android:id/numberpicker_input`) fields are ordered day | month-name | year. The month input is TEXT (shows e.g. `Nov`); day/year are numeric.
+   - `send_keys`/setText does NOT stick on NumberPicker inputs (field empties/reverts). Interaction: tap field, clear, then type via keyevents - digits `KEYCODE_0=7 .. KEYCODE_9=16`; letters `A=29 .. Z=54` with `metastate=1` (shift) on the first letter for `Nov`. Verify each field's text after typing.
+   - Tap `DONE` to commit (NOT BACK / `hide_keyboard`, which can dismiss the dialog). Verify the DOB field shows `dd/mm/yyyy`. Implementation: `TravellerDetailsPage._fill_dob / _set_picker_field / _type_digits / _type_letters / _dob_matches`.
+   - `_hide_keyboard_safe()` only sends hide-keyboard when `driver.is_keyboard_shown()`; never call `hide_keyboard`/BACK while the picker or the form is open.
 7. Extra infant (kiran raj) MUST NOT fail the scenario: tap "+ ADD NEW INFANT", capture the warning/toast (Toast widgets + before/after visible-text diff), store it in `logs/toasts.log` and `reports/toasts/`, close the form if it opened, then continue.
 8. Contact email on the "Contact information" sheet:
    - Tap "Add Email ID"; the sheet shows Email (`com.makemytrip:id/et_passport_number`) + mobile + CONFIRM (`com.makemytrip:id/contact_details_confirm_cta`).
@@ -70,3 +74,15 @@ These requirements must always be honored when working on or running this projec
 32. Stale Appium sessions can crash UiAutomator2 instrumentation on the next run: after interrupted runs, DELETE leftover sessions / quit drivers before re-running.
 33. Unattended/CI runs MUST keep the device display awake. `utils/driver_factory.py -> _prepare_android_device()` runs `adb -s <udid> shell input keyevent KEYCODE_WAKEUP`, `wm dismiss-keyguard`, and `svc power stayon true` before creating the Appium session. Without this the phone screen turns off, screenshots are black, and UI steps time out (observed on the first CI run). The device must not have a secure (PIN/pattern) lock, and it must stay connected via adb during the run.
 34. CI: `.github/workflows/android-bdd.yml` runs on a self-hosted Windows runner (labels `self-hosted, Windows, X64`) because the suite drives the real MakeMyTrip app on a physical device. The workflow creates the `features/steps` junction, installs deps into `.venv`, starts Appium if needed, verifies `adb devices`, runs `run_tests.cmd android @mmt`, and uploads `reports/`, `screenshots/`, `logs/` artifacts. Env overrides: `APPIUM_URL`, `MMT_DEVICE_UDID`.
+35. Delivery: the project must be pushed to `https://github.com/sachinusergit/MakeMyTrip.git` (branch `main`). Never commit the PAT; push via a tokenized URL transiently and do not store it in files/remotes.
+36. The CI runner is installed at `C:\Users\sachi\actions-runner-mmt` and registered as `DESKTOP-2T2QV75-mmt` (labels `self-hosted, Windows, X64`). Start it with `C:\Users\sachi\actions-runner-mmt\run.cmd` (keep the process running). The CI job MUST run the suite on the real device and PASS; artifacts are uploaded to the GitHub run.
+37. After traveller details are filled (all pax + contact email), tap the bottom-most footer CONTINUE and move ahead through Trip Secure / seat / meal dialogs until PROCEED TO PAYMENT, then proceed to the payment page (rules 12-13). "Aage badhna" = continue via the app's own CONTINUE/CTA controls, never driver.back().
+38. DOB entry must be flakiness-free: clear the field, then type via keyevents (day digits, month name, year digits), verify each field, tap DONE, and verify the committed date. The DOB must be a different random date on every run (rule 6).
+39. Payment page reached = PASS: store all visible details to `reports/payment_details.txt` + `reports/payment_page.png`. Sold-out after fare recheck = terminal PASS (rule 14). Never fail the scenario for either outcome.
+40. All new directives/commands must be recorded in this file (AGENTS.md) so they persist across sessions.
+
+## Commands (reference)
+- Local/CI test run: `run_tests.cmd android @mmt` (Appium at `http://127.0.0.1:4723`).
+- CI runner: `C:\Users\sachi\actions-runner-mmt\run.cmd`.
+- Push: `git push origin main` (remote `https://github.com/sachinusergit/MakeMyTrip.git`; PAT never stored).
+- Reports after a run: `reports/extent-report.html`, `reports/cucumber-report.html`, `reports/cucumber.json`, `reports/payment_details.txt`, `reports/payment_page.png`.

@@ -25,12 +25,16 @@ def step_open(context):
 @when('user selects dynamic departure and return dates')
 def step_dynamic_dates(context):
     dep, ret = next_trip_dates()
+    context.departure = dep
+    context.return_date = ret
     log.info('DYNAMIC DATES: departure=%s return=%s', dep.isoformat(), ret.isoformat())
     context.home.open_departure_calendar(); context.home.select_date(dep.day, dep.month, dep.year)
     context.home.open_return_calendar(); context.home.select_date(ret.day, ret.month, ret.year); context.home.tap_done()
 
 @when('user selects departure date "{dd}" "{dm}" "{dy}" and return date "{rd}" "{rm}" "{ry}"')
 def step_dates(context, dd, dm, dy, rd, rm, ry):
+    context.departure = HomePage._as_date(dd, dm, dy)
+    context.return_date = HomePage._as_date(rd, rm, ry)
     context.home.open_departure_calendar(); context.home.select_date(dd, dm, dy)
     context.home.open_return_calendar(); context.home.select_date(rd, rm, ry); context.home.tap_done()
 
@@ -59,6 +63,8 @@ def _change_dates(context):
     context.home = HomePage(context.driver)
     assert context.home.is_loaded(), 'Flight search not loaded while changing dates'
     dep, ret = next_trip_dates()
+    context.departure = dep
+    context.return_date = ret
     log.info('RETRY DATES: departure=%s return=%s', dep.isoformat(), ret.isoformat())
     context.home.open_departure_calendar(); context.home.select_date(dep.day, dep.month, dep.year)
     context.home.open_return_calendar(); context.home.select_date(ret.day, ret.month, ret.year); context.home.tap_done()
@@ -90,7 +96,7 @@ def step_policy(context):
 @when('user fills traveller details and contact')
 def step_fill_travellers(context):
     context.booking.continue_next()
-    data = get_travellers()
+    data = get_travellers(getattr(context, 'departure', None))
     log.info('TRAVELLER DATA: from %s', data['source'])
     td = TravellerDetailsPage(context.driver)
     td.wait_loaded()

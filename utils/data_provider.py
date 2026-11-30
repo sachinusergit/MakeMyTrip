@@ -12,7 +12,7 @@ HEADER_ALIASES = {
 }
 DEFAULT_XLSX = r'C:\Users\sachi\Downloads\data.xlsx'
 INFANT_DOB_MIN_DAYS = 20
-INFANT_DOB_MAX_DAYS = 690
+INFANT_DOB_MAX_DAYS = 729
 
 
 def _read_columns(path):
@@ -59,8 +59,15 @@ def _person(full_name, index):
     return {'first': first, 'last': last, 'gender': GENDER_SEQUENCE[index % len(GENDER_SEQUENCE)]}
 
 
-def _random_infant_dob():
-    return date.today() - timedelta(days=random.randint(INFANT_DOB_MIN_DAYS, INFANT_DOB_MAX_DAYS))
+def _random_infant_dob(travel_date=None):
+    today = date.today()
+    latest = today - timedelta(days=INFANT_DOB_MIN_DAYS)
+    if travel_date is None:
+        return latest - timedelta(days=random.randint(0, 669))
+    earliest = travel_date - timedelta(days=INFANT_DOB_MAX_DAYS)
+    if earliest > latest:
+        earliest = latest
+    return earliest + timedelta(days=random.randint(0, (latest - earliest).days))
 
 
 def _from_columns(names, count):
@@ -84,7 +91,7 @@ def _from_config(travellers, group, count):
     return people
 
 
-def get_travellers():
+def get_travellers(travel_date=None):
     cfg = load_config()
     travellers = cfg.get('travellers') or {}
     counts = {
@@ -110,7 +117,7 @@ def get_travellers():
         infants = _from_config(travellers, 'infants', counts['infants'])
         extra_infants = []
     for infant in infants:
-        infant['dob'] = _random_infant_dob()
+        infant['dob'] = _random_infant_dob(travel_date)
     return {
         'source': source,
         'adults': adults,
