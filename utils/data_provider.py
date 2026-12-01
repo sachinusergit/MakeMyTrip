@@ -8,6 +8,7 @@ GENDER_SEQUENCE = ('MALE', 'FEMALE')
 GENDER_BY_NAME = {
     'aman sharma': 'MALE',
     'raj thakur': 'MALE',
+    'raj kapoor': 'MALE',
     'om birla': 'MALE',
     'sita kapoor': 'FEMALE',
     'riya saxena': 'FEMALE',
