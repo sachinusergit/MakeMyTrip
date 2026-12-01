@@ -103,20 +103,20 @@ def step_fill_travellers(context):
     td = TravellerDetailsPage(context.driver)
     td.wait_loaded()
     adults, children, infants = data['adults'], data['children'], data['infants']
-    td.confirm_existing_section('adult', len(adults))
+    td.confirm_existing_section('adult', len(adults), people=adults)
     for person in adults:
         td.add_adult(person['first'], person['last'], person['gender'], total=len(adults))
         log.info('ADDED/CONFIRMED ADULT: %s %s (%s)', person['first'], person['last'], person['gender'])
     if adults:
         td.verify_section('adult', len(adults), f"{adults[0]['first']} {adults[0]['last']}")
-    td.confirm_existing_section('child', len(children))
+    td.confirm_existing_section('child', len(children), people=children)
     for person in children:
         td.add_child(person['first'], person['last'], person['gender'], total=len(children))
         log.info('ADDED/CONFIRMED CHILD: %s %s (%s)', person['first'], person['last'], person['gender'])
     if children:
         td.verify_section('child', len(children), f"{children[0]['first']} {children[0]['last']}")
     infant_dob = infants[0]['dob'] if infants else None
-    td.confirm_existing_section('infant', len(infants), dob=infant_dob)
+    td.confirm_existing_section('infant', len(infants), dob=infant_dob, people=infants)
     for infant in infants:
         td.add_infant(infant['first'], infant['last'], infant['dob'], infant['gender'], total=len(infants))
         log.info('ADDED/CONFIRMED INFANT: %s %s dob=%s', infant['first'], infant['last'], infant['dob'].isoformat())

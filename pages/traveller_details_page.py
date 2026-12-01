@@ -87,13 +87,17 @@ class TravellerDetailsPage(BasePage):
     def add_infant(self, first, last, dob, gender='FEMALE', total=1):
         self._add_person('infant', first, last, gender, dob=dob, total=total)
 
-    def confirm_existing_section(self, kind, total, dob=None):
+    def confirm_existing_section(self, kind, total, dob=None, people=None):
+        gender_by_name = {}
+        for p in people or []:
+            gender_by_name[f"{p.get('first','')} {p.get('last','')}".strip().lower()] = p.get('gender')
         self._scroll_to_header(kind)
         if kind == 'infant' and dob is not None:
             rows = self._section_rows('infant')
             if rows:
                 first, _, last = rows[0].partition(' ')
-                self._confirm_existing('infant', first, last, dob=dob)
+                g = gender_by_name.get(f'{first} {last}'.strip().lower())
+                self._confirm_existing('infant', first, last, dob=dob, gender=g)
         processed = set()
         for _ in range(total * 2 + 4):
             self._scroll_to_header(kind)
@@ -110,7 +114,8 @@ class TravellerDetailsPage(BasePage):
             name = rows[0]
             processed.add(name)
             first, _, last = name.partition(' ')
-            self._confirm_existing(kind, first, last, dob=dob if kind == 'infant' else None)
+            g = gender_by_name.get(name.strip().lower())
+            self._confirm_existing(kind, first, last, dob=dob if kind == 'infant' else None, gender=g)
         count = self._section_count(total)
         if count is not None and count >= total:
             log.info('%s SECTION COMPLETE: %d/%d added', kind.upper(), count, total)
@@ -244,7 +249,7 @@ class TravellerDetailsPage(BasePage):
         if f'{first} {last}' in self._ticked:
             return
         if self._person_present(first, last):
-            if self._confirm_existing(kind, first, last, dob=dob):
+            if self._confirm_existing(kind, first, last, dob=dob, gender=gender):
                 return
             log.warning('Could not confirm existing %s %s; adding instead', kind, first, last)
         for attempt in range(1, 4):
@@ -270,8 +275,9 @@ class TravellerDetailsPage(BasePage):
             self._nudge_main()
         raise AssertionError(f'Could not add {kind} {first} {last}')
 
-    def _confirm_existing(self, kind, first, last, dob=None):
+    def _confirm_existing(self, kind, first, last, dob=None, gender=None):
         name = f'{first} {last}'
+        expected_gender = self._expected_gender(name, gender)
         for attempt in range(1, 4):
             if self._form_open():
                 self._close_form()
@@ -283,6 +289,12 @@ class TravellerDetailsPage(BasePage):
                 log.warning('Form did not open for existing %s %s (attempt %d)', kind, name, attempt)
                 self._nudge_main()
                 continue
+            if expected_gender:
+                if not self._pick_gender(expected_gender):
+                    log.warning('GENDER not set for existing %s %s (%s); retrying form', kind, name, expected_gender)
+                    self._close_form()
+                    self._nudge_main()
+                    continue
             if kind == 'infant' and dob is not None:
                 if not self._fill_dob(dob):
                     log.warning('DOB update failed for existing infant %s; retrying form', name)
@@ -292,10 +304,16 @@ class TravellerDetailsPage(BasePage):
             self._confirm()
             if self._wait_form(False, 4):
                 self._ticked.add(name)
-                log.info('EXISTING %s CONFIRMED: %s', kind.upper(), name)
+                log.info('EXISTING %s CONFIRMED: %s%s', kind.upper(), name, f' ({expected_gender})' if expected_gender else '')
                 return True
             log.warning('Form did not close for existing %s %s (attempt %d)', kind, name, attempt)
         return False
+
+    def _expected_gender(self, name, gender=None):
+        if gender and str(gender).strip():
+            return 'FEMALE' if str(gender).upper().startswith('F') else 'MALE'
+        from utils.data_provider import GENDER_BY_NAME
+        return GENDER_BY_NAME.get(str(name).strip().lower())
 
     def _tap_pencil(self, name):
         size = self.driver.get_window_size()
@@ -576,9 +594,10 @@ class TravellerDetailsPage(BasePage):
 
     def _pick_gender(self, gender):
         want = 'FEMALE' if str(gender).upper().startswith('F') else 'MALE'
-        for attempt in range(4):
+        other = 'MALE' if want == 'FEMALE' else 'FEMALE'
+        for attempt in range(5):
             if self._gender_selected(want):
-                log.info('GENDER: %s selected', want)
+                log.info('GENDER: verified %s selected', want)
                 return True
             by = (AppiumBy.ANDROID_UIAUTOMATOR,
                   f'new UiSelector().resourceId("com.makemytrip:id/gender_option").text("{want}")')
@@ -587,12 +606,18 @@ class TravellerDetailsPage(BasePage):
                 el = self._find_displayed((AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{want}")'))
             if el:
                 self._tap(el)
-                deadline = time.time() + 2
+                deadline = time.time() + 2.5
                 while time.time() < deadline:
                     if self._gender_selected(want):
-                        log.info('GENDER: selected %s (attempt %s)', want, attempt + 1)
+                        log.info('GENDER: toggled/selected %s (attempt %s)', want, attempt + 1)
                         return True
                     time.sleep(0.1)
+            # If opposite is selected, force tap wanted again.
+            other_by = (AppiumBy.ANDROID_UIAUTOMATOR,
+                        f'new UiSelector().resourceId("com.makemytrip:id/gender_option").text("{other}")')
+            other_el = self._find_displayed(other_by)
+            if other_el and not self._gender_selected(want):
+                log.info('GENDER: %s currently selected, tapping %s', other, want)
             self._nudge_modal()
         log.warning('GENDER: could not verify %s selected on UI', want)
         return False
