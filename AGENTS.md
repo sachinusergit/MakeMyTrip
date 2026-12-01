@@ -38,7 +38,7 @@ These requirements must always be honored when working on or running this projec
    - The app remembers the email from previous runs: if "Booking details will be sent to" already shows it, skip adding and treat as success. If a stray traveller form is open, close it (do NOT confirm it). Implementation: `add_contact` / `_email_visible`.
 
 ## Verified end-to-end flow (last successful live run)
-1. Launch app -> dismiss every promo/popup overlay (home "Travel Ka Muhurat Sale / EXPLORE OFFERS" etc.) -> tap "Flights" tile -> flight search form.
+1. Launch app -> dismiss every promo/popup overlay (home "Travel Ka Muhurat Sale / EXPLORE OFFERS" etc.) -> tap "Flights" tile -> flight search form. Ensure **Round Trip** is selected on the flight search page; do not switch to One Way/Multi City.
 2. Select dynamically generated departure/return dates via calendar accessibility descriptions (`"15 FEB 2027 Tap to select"`); departure selection auto-switches to return mode.
 3. Set travellers to exact counts 2 adults / 3 children / 1 infant; select Premium Economy; tap search.
 4. Wait for flight cards (up to 90s; retry with new dates up to 4 times only if the app shows a real "no flights" state). Results: explore departure cards, switch to RETURN tab, swipe cards; open View Experience, tap ALL / CABIN SEATING / MEALS footer tabs, return via in-app back arrow; tap BOOK.

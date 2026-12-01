@@ -4,6 +4,9 @@ from appium.webdriver.common.appiumby import AppiumBy
 class AndroidLocators:
     SEARCH_BUTTON = (AppiumBy.ID, 'com.makemytrip:id/search_button_flat')
     FLIGHTS_TILE = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().resourceId("com.makemytrip:id/container").text("Flights")')
+    ROUND_TRIP = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textMatches("(?i)^round\\s*trip$")')
+    ONE_WAY = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textMatches("(?i)^one\\s*way$")')
+    MULTI_CITY = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textMatches("(?i)^multi\\s*city$")')
     PROMO_EXPLORE = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textContains("EXPLORE OFFERS")')
     PROMO_HERO = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().resourceId("com.makemytrip:id/CampaignHeroBs_Image")')
     FROM_DATE_LAYOUT = (AppiumBy.ID, 'com.makemytrip:id/from_date_layout')

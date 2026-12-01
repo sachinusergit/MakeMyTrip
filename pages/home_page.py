@@ -16,6 +16,7 @@ class HomePage(BasePage):
         self._close_overlays()
         for _ in range(3):
             if self.exists(self.L.SEARCH_BUTTON, 3):
+                self.ensure_round_trip()
                 return True
             if self.exists(self.L.FLIGHTS_TILE, 5):
                 try:
@@ -24,7 +25,29 @@ class HomePage(BasePage):
                     log.warning('Flights tile tap failed: %s', e)
             self.dismiss_popups()
             self._close_overlays()
-        return self.exists(self.L.SEARCH_BUTTON, 10)
+        if self.exists(self.L.SEARCH_BUTTON, 10):
+            self.ensure_round_trip()
+            return True
+        return False
+
+    def ensure_round_trip(self):
+        round_trip = getattr(self.L, 'ROUND_TRIP', None)
+        if not round_trip:
+            return True
+        if self.exists(round_trip, 2):
+            log.info('ROUND TRIP already selected/visible')
+            return True
+        for _ in range(3):
+            try:
+                self.click(round_trip)
+            except Exception as e:
+                log.warning('ROUND TRIP tap failed: %s', e)
+            if self.exists(round_trip, 2):
+                log.info('ROUND TRIP selected')
+                return True
+            self.dismiss_popups()
+        log.warning('ROUND TRIP option not confirmed; continuing on current search form')
+        return False
 
     def _close_overlays(self):
         for label in ('Select Travellers & Class', 'Select Departure Date', 'Select Return Date'):
