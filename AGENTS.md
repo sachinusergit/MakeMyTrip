@@ -87,6 +87,7 @@ These requirements must always be honored when working on or running this projec
 38. DOB entry must be flakiness-free: clear the field, then type via keyevents (day digits, month name, year digits), verify each field, tap DONE, and verify the committed date. The DOB must be a different random date on every run (rule 6).
 39. Payment page reached = PASS: store all visible details to `reports/payment_details.txt` + `reports/payment_page.png`. Sold-out after fare recheck = terminal PASS (rule 14). Never fail the scenario for either outcome.
 40. All new directives/commands must be recorded in this file (AGENTS.md) so they persist across sessions.
+41. Execution speed (from the add-ons page onward): the add-ons/payment navigation must use the fast label loop - `ReviewPaymentPage._screen_labels()` parses `driver.page_source` once per iteration (regex over `text` + `bounds`; Appium page source uses class-named tags like `<android.widget.TextView>`, not `<node>`), `_tap_first`/`_tap_continue_flow` tap by coordinates, and `_tap_continue_flow` waits up to ~20s for the page labels to change instead of long blind sleeps. Never reintroduce per-candidate `exists(..., 1s)` chains (the old loop burned ~12-20s per CONTINUE click) in these hot paths. `_visible_texts()` (per-element `is_displayed()`) is only for one-off diagnostics, not loops.
 
 ## Commands (reference)
 - Local/CI test run: `run_tests.cmd android @mmt` (Appium at `http://127.0.0.1:4723`).

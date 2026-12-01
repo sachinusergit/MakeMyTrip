@@ -1,3 +1,5 @@
+import html
+import re
 import time
 from pathlib import Path
 
@@ -17,7 +19,9 @@ PAYMENT_SHOT = ROOT / 'reports' / 'payment_page.png'
 
 PAYMENT_MARKERS = ('UPI', 'Credit/Debit Card', 'Credit Card', 'Debit Card', 'Net Banking',
                    'Wallets', 'Pay Now', 'Payment Options', 'Add New Card')
+PAYMENT_MARKERS_LOWER = tuple(m.lower() for m in PAYMENT_MARKERS)
 DISMISS_LABELS = ('NO THANKS', 'No Thanks', 'NOT NOW', 'Not Now', 'SKIP', 'Skip', 'GOT IT', 'Got it')
+NODE_TEXT_RE = re.compile(r'<[A-Za-z][^>]*?text="([^"]+)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"')
 
 
 class ReviewPaymentPage(BasePage):
@@ -26,60 +30,99 @@ class ReviewPaymentPage(BasePage):
     CONTINUE_TO_PAY = (AppiumBy.ANDROID_UIAUTOMATOR,
                        'new UiSelector().textMatches("(?i)^continue to pay$")')
 
-    def continue_until_proceed_to_pay(self, max_clicks=20):
+    def continue_until_proceed_to_pay(self, max_clicks=40):
         for _ in range(max_clicks):
-            if self._handle_ticket_inclusion_changes():
-                continue
-            if self._handle_sold_out():
+            labels = self._screen_labels()
+            if self._has_text(labels, 'proceed to payment', 'proceed to pay'):
+                log.info('PROCEED TO PAYMENT visible')
                 return True
-            if self.exists(self.L.PROCEED_TO_PAY, 2):
-                return True
-            if self._skip_optional_extras():
+            if self._has_text(labels, 'sold out'):
+                return self._handle_sold_out()
+            if self._has_text(labels, 'changes in ticket inclusions'):
+                self._handle_ticket_inclusion_changes()
                 continue
-            if self.exists(self.L.CONTINUE, 2):
-                self._click_bottom(self.L.CONTINUE)
-                log.info('Clicked CONTINUE')
-                time.sleep(1.5)
-                continue
-            if self.exists(self.L.NO_LET_ME_CHOOSE, 2):
-                self.click(self.L.NO_LET_ME_CHOOSE)
+            if self._tap_first(labels, 'no, let me choose'):
                 log.info('Seat dialog: No, Let Me Choose')
-                time.sleep(1.5)
+                time.sleep(0.4)
                 continue
-            if self.exists(self.L.PLEASE_WAIT, 1):
-                self._wait_please_wait(90)
+            if self._tap_first(labels, 'book without trip secure'):
+                log.info('Trip Secure: Book without Trip Secure')
+                time.sleep(0.4)
                 continue
-            if self.exists(self.L.CONTINUE_LABEL, 1):
-                self.click(self.L.CONTINUE_LABEL)
-                log.info('Clicked Continue')
-                time.sleep(1.5)
+            if self._tap_first(labels, 'continue to pay'):
+                log.info('Clicked Continue to Pay')
+                time.sleep(0.4)
                 continue
-            if not self.click_in_app_close(wait=1):
-                time.sleep(1)
-        return self.exists(self.L.PROCEED_TO_PAY, 5)
+            if self._has_text(labels, 'no, select meal'):
+                if self._tap_continue_flow(labels):
+                    log.info('Meal dialog: Continue (skipping free meal)')
+                    continue
+            if self._tap_first(labels, 'confirm & continue', 'confirm and continue'):
+                log.info('Clicked Confirm & continue')
+                time.sleep(0.4)
+                continue
+            if self._tap_continue_flow(labels):
+                continue
+            if self._tap_first(labels, 'got it', 'ok', 'skip', 'no thanks', 'not now', 'maybe later'):
+                log.info('Dismissed popup')
+                time.sleep(0.4)
+                continue
+            if not labels and self.recover_error_state():
+                continue
+            time.sleep(0.4)
+        return self._has_text(self._screen_labels(), 'proceed to payment', 'proceed to pay')
 
-    def proceed_to_pay(self, max_steps=12):
+    def proceed_to_pay(self, max_steps=40):
         if not self.exists(self.L.PROCEED_TO_PAY, 5):
             log.warning('PROCEED TO PAYMENT not visible before clicking')
             return False
         self.click(self.L.PROCEED_TO_PAY)
         log.info('Clicked PROCEED TO PAYMENT')
-        time.sleep(2)
-        for _ in range(max_steps):
-            if self._handle_ticket_inclusion_changes():
-                continue
-            if self._payment_page_visible():
+        time.sleep(1.5)
+        deadline = time.time() + 300
+        while time.time() < deadline:
+            labels = self._screen_labels()
+            if self._is_payment_page(labels):
                 log.info('PAYMENT PAGE reached')
                 self.dump_payment_details()
                 return True
-            if self._handle_sold_out():
-                return True
-            if self._skip_optional_extras(scroll_review=True):
+            if self._has_text(labels, 'sold out'):
+                return self._handle_sold_out()
+            if self._has_text(labels, 'changes in ticket inclusions'):
+                self._handle_ticket_inclusion_changes()
                 continue
-            if self.exists(self.L.PLEASE_WAIT, 1):
+            if self._has_text(labels, 'please wait'):
                 self._wait_please_wait(90)
                 continue
-            time.sleep(1)
+            if self._tap_first(labels, 'no, let me choose'):
+                log.info('Seat dialog: No, Let Me Choose')
+                time.sleep(0.4)
+                continue
+            if self._tap_first(labels, 'book without trip secure'):
+                log.info('Trip Secure: Book without Trip Secure')
+                time.sleep(0.4)
+                continue
+            if self._tap_first(labels, 'continue to pay'):
+                log.info('Clicked Continue to Pay')
+                time.sleep(0.4)
+                continue
+            if self._has_text(labels, 'no, select meal'):
+                if self._tap_continue_flow(labels):
+                    log.info('Meal dialog: Continue (skipping free meal)')
+                    continue
+            if self._tap_first(labels, 'confirm & continue', 'confirm and continue'):
+                log.info('Clicked Confirm & continue')
+                time.sleep(0.4)
+                continue
+            if self._tap_continue_flow(labels):
+                continue
+            if self._tap_first(labels, 'got it', 'ok', 'skip', 'no thanks', 'not now', 'maybe later'):
+                log.info('Dismissed popup')
+                time.sleep(0.4)
+                continue
+            if not labels and self.recover_error_state():
+                continue
+            time.sleep(0.5)
         return self._payment_page_visible()
 
     def confirm_and_continue(self):
@@ -156,6 +199,70 @@ class ReviewPaymentPage(BasePage):
         except Exception as e:
             log.warning('Total Due expand/collapse failed: %s', e)
             return None
+
+    def _screen_labels(self):
+        labels = {}
+        try:
+            src = self.driver.page_source
+        except Exception:
+            return labels
+        try:
+            size = self.driver.get_window_size()
+            w, h = size['width'], size['height']
+        except Exception:
+            w, h = 1080, 2400
+        for m in NODE_TEXT_RE.finditer(src):
+            label = html.unescape(m.group(1)).strip()
+            if not label:
+                continue
+            x1, y1, x2, y2 = (int(m.group(i)) for i in range(2, 6))
+            if x2 <= x1 or y2 <= y1:
+                continue
+            if y2 <= 0 or y1 >= h or x2 <= 0 or x1 >= w:
+                continue
+            labels.setdefault(label, ((x1 + x2) // 2, (y1 + y2) // 2))
+        return labels
+
+    def _has_text(self, labels, *terms):
+        return any(term in label.lower() for label in labels for term in terms)
+
+    def _tap_first(self, labels, *terms):
+        for term in terms:
+            for label, pos in labels.items():
+                if term in label.lower():
+                    self.driver.tap([pos], 80)
+                    return True
+        return False
+
+    def _tap_continue_flow(self, labels):
+        before = {k for k in labels if 'continue' not in k.lower()}
+        target = None
+        if self._has_text(labels, 'no, select meal'):
+            titled = [pos for label, pos in labels.items() if label == 'Continue']
+            if titled:
+                target = titled[0]
+        if not target:
+            exact = [pos for label, pos in labels.items() if label == 'CONTINUE']
+            if exact:
+                target = max(exact, key=lambda p: p[1])
+        if not target:
+            for label, pos in labels.items():
+                if 'continue' in label.lower() and 'confirm' not in label.lower():
+                    target = pos
+                    break
+        if not target:
+            return False
+        self.driver.tap([target], 80)
+        log.info('Clicked Continue')
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            now = self._screen_labels()
+            if self._has_text(now, 'proceed to payment', 'proceed to pay'):
+                return True
+            if {k for k in now if 'continue' not in k.lower()} != before:
+                return True
+            time.sleep(0.5)
+        return True
 
     def _skip_optional_extras(self, scroll_review=False):
         if self.exists(self.L.TRIP_SECURE_DECLINE, 1):
@@ -259,8 +366,10 @@ class ReviewPaymentPage(BasePage):
         return False
 
     def _payment_page_visible(self):
-        texts = self._visible_texts()
-        return any(m in texts for m in PAYMENT_MARKERS)
+        return self._is_payment_page(self._screen_labels())
+
+    def _is_payment_page(self, labels):
+        return any(m in label.lower() for label in labels for m in PAYMENT_MARKERS_LOWER)
 
     def _visible_texts(self):
         texts = set()
