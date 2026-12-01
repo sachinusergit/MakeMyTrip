@@ -4,7 +4,10 @@ from pathlib import Path
 
 from pages.base_page import BasePage
 from appium.webdriver.common.appiumby import AppiumBy
+from utils.logger import get_logger
 from utils.waits import swipe
+
+log = get_logger()
 
 ROOT = Path(__file__).resolve().parents[1]
 FARE_DETAILS = ROOT / 'reports' / 'fare_details.txt'
