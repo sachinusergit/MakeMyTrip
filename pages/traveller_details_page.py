@@ -860,12 +860,14 @@ class TravellerDetailsPage(BasePage):
                 continue
         return best
 
-    def _find_displayed(self, by):
+    def _find_all(self, by):
         try:
-            elements = self.driver.find_elements(*by)
+            return self.driver.find_elements(*by)
         except Exception:
-            return None
-        for el in elements:
+            return []
+
+    def _find_displayed(self, by):
+        for el in self._find_all(by):
             try:
                 if el.is_displayed():
                     return el
