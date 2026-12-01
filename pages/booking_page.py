@@ -99,7 +99,7 @@ class BookingPage(BasePage):
     def _select_fare_option(self, label, required=True):
         text_by = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text(\"{label}\")')
         before = self._footer_total()
-        for attempt in range(8):
+        for attempt in range(12):
             target = None
             for el in self.driver.find_elements(*text_by):
                 try:
@@ -110,7 +110,11 @@ class BookingPage(BasePage):
                 except Exception:
                     continue
             if not target:
-                self._sheet_swipe_up()
+                if attempt < 6:
+                    self._sheet_swipe_up()
+                else:
+                    self._sheet_swipe_down()
+                self.await_labels_change([], 0.8)
                 continue
             tap_x, tap_y = target['x'] + target['width'] // 2, target['y'] + target['height'] // 2
             for rb in self.driver.find_elements(AppiumBy.CLASS_NAME, 'android.widget.RadioButton'):
@@ -132,11 +136,12 @@ class BookingPage(BasePage):
                 time.sleep(0.1)
                 after = self._footer_total()
             if before is None or after is None or after > before:
-                log.info('FARE: selected %s', label)
+                log.info('FARE: selected %s (attempt %s)', label, attempt + 1)
                 return True
-            if attempt >= 2 and after == before:
-                log.info('FARE: %s tapped (total unchanged)', label)
-                return True
+            if after == before:
+                log.info('FARE: %s tap gave no total change (attempt %s); retrying', label, attempt + 1)
+                before = after
+                continue
             before = after
         if required:
             raise AssertionError(f'{label} not selected (not found/tappable)')
