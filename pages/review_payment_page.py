@@ -40,15 +40,15 @@ class ReviewPaymentPage(BasePage):
                 continue
             if self._tap_first(labels, 'no, let me choose'):
                 log.info('Seat dialog: No, Let Me Choose')
-                time.sleep(0.4)
+                self._await_change(labels)
                 continue
             if self._tap_first(labels, 'book without trip secure'):
                 log.info('Trip Secure: Book without Trip Secure')
-                time.sleep(0.4)
+                self._await_change(labels)
                 continue
             if self._tap_first(labels, 'continue to pay'):
                 log.info('Clicked Continue to Pay')
-                time.sleep(0.4)
+                self._await_change(labels)
                 continue
             if self._has_text(labels, 'no, select meal'):
                 if self._tap_continue_flow(labels):
@@ -56,17 +56,17 @@ class ReviewPaymentPage(BasePage):
                     continue
             if self._tap_first(labels, 'confirm & continue', 'confirm and continue'):
                 log.info('Clicked Confirm & continue')
-                time.sleep(0.4)
+                self._await_change(labels)
                 continue
             if self._tap_continue_flow(labels):
                 continue
             if self._tap_first(labels, 'got it', 'ok', 'skip', 'no thanks', 'not now', 'maybe later'):
                 log.info('Dismissed popup')
-                time.sleep(0.4)
+                self._await_change(labels)
                 continue
             if not labels and self.recover_error_state():
                 continue
-            time.sleep(0.4)
+            time.sleep(0.1)
         return self._has_text(self._screen_labels(), 'proceed to payment', 'proceed to pay')
 
     def proceed_to_pay(self, max_steps=40):
@@ -75,7 +75,6 @@ class ReviewPaymentPage(BasePage):
             return False
         self.click(self.L.PROCEED_TO_PAY)
         log.info('Clicked PROCEED TO PAYMENT')
-        time.sleep(1.0)
         deadline = time.time() + 300
         while time.time() < deadline:
             labels = self._screen_labels()
@@ -93,15 +92,15 @@ class ReviewPaymentPage(BasePage):
                 continue
             if self._tap_first(labels, 'no, let me choose'):
                 log.info('Seat dialog: No, Let Me Choose')
-                time.sleep(0.4)
+                self._await_change(labels)
                 continue
             if self._tap_first(labels, 'book without trip secure'):
                 log.info('Trip Secure: Book without Trip Secure')
-                time.sleep(0.4)
+                self._await_change(labels)
                 continue
             if self._tap_first(labels, 'continue to pay'):
                 log.info('Clicked Continue to Pay')
-                time.sleep(0.4)
+                self._await_change(labels)
                 continue
             if self._has_text(labels, 'no, select meal'):
                 if self._tap_continue_flow(labels):
@@ -109,18 +108,28 @@ class ReviewPaymentPage(BasePage):
                     continue
             if self._tap_first(labels, 'confirm & continue', 'confirm and continue'):
                 log.info('Clicked Confirm & continue')
-                time.sleep(0.4)
+                self._await_change(labels)
                 continue
             if self._tap_continue_flow(labels):
                 continue
             if self._tap_first(labels, 'got it', 'ok', 'skip', 'no thanks', 'not now', 'maybe later'):
                 log.info('Dismissed popup')
-                time.sleep(0.4)
+                self._await_change(labels)
                 continue
             if not labels and self.recover_error_state():
                 continue
-            time.sleep(0.5)
+            time.sleep(0.1)
         return self._payment_page_visible()
+
+    def _await_change(self, before, timeout=3):
+        before_keys = set(before)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            now = self._screen_labels()
+            if set(now) != before_keys or self._is_payment_page(now) or self._has_text(now, 'please wait'):
+                return True
+            time.sleep(0.1)
+        return False
 
     def confirm_and_continue(self):
         if self.exists(self.L.CONFIRM_CONTINUE, 2):
@@ -170,7 +179,7 @@ class ReviewPaymentPage(BasePage):
                 if 'fare' in keys and 'convenience fee' in keys:
                     expanded = [(p[1], p[0], k) for k, p in now.items()]
                     break
-                time.sleep(0.2)
+                time.sleep(0.1)
             if expanded is None:
                 expanded = [(p[1], p[0], k) for k, p in self._screen_labels().items()]
                 log.warning('Expanded breakup labels not detected; captured current screen')
@@ -180,7 +189,7 @@ class ReviewPaymentPage(BasePage):
                 keys = {k.strip().lower() for k in self._screen_labels()}
                 if 'fare' not in keys or 'convenience fee' not in keys:
                     break
-                time.sleep(0.2)
+                time.sleep(0.1)
             log.info('Total Due breakup expanded/collapsed (%s elements)', len(expanded))
             return expanded
         except Exception as e:
@@ -228,7 +237,7 @@ class ReviewPaymentPage(BasePage):
                 return True
             if {k for k in now if 'continue' not in k.lower()} != before:
                 return True
-            time.sleep(0.5)
+            time.sleep(0.1)
         return True
 
     def _skip_optional_extras(self, scroll_review=False):
@@ -265,18 +274,18 @@ class ReviewPaymentPage(BasePage):
         return False
 
     def _handle_ticket_inclusion_changes(self):
-        if not self.exists(self.TICKET_CHANGES_HINT, 1):
+        labels = self._screen_labels()
+        if not self._has_text(labels, 'changes in ticket inclusions'):
             return False
         log.info('"Look Out For Changes in Ticket Inclusions" dialog detected')
         deadline = time.time() + 10
         while time.time() < deadline:
-            el = self._find_displayed(self.CONTINUE_TO_PAY)
-            if el:
-                self._tap_el(el)
+            if self._tap_first(labels, 'continue to pay'):
                 log.info('Clicked Continue to Pay (ticket inclusions dialog)')
-                time.sleep(1.5)
+                self._await_change(labels)
                 return True
             self._nudge_scroll()
+            labels = self._screen_labels()
         log.warning('Continue to Pay not found in inclusions dialog')
         return False
 
@@ -319,7 +328,6 @@ class ReviewPaymentPage(BasePage):
         if self.exists(self.L.OKAY, 2):
             self.click(self.L.OKAY)
             log.info('Sold out dialog dismissed with Okay; flow complete')
-            time.sleep(2)
         return True
 
     def _wait_please_wait(self, timeout=90):
@@ -328,7 +336,7 @@ class ReviewPaymentPage(BasePage):
         while time.time() < deadline:
             if not self._has_text(self._screen_labels(), 'please wait'):
                 return True
-            time.sleep(0.2)
+            time.sleep(0.1)
         log.warning('Fare recheck modal still visible after %ss', timeout)
         return False
 
@@ -388,6 +396,5 @@ class ReviewPaymentPage(BasePage):
             size = self.driver.get_window_size()
             swipe(self.driver, size['width'] // 2, int(size['height'] * 0.68),
                   size['width'] // 2, int(size['height'] * 0.50), duration_ms=300)
-            time.sleep(0.4)
         except Exception:
             pass
