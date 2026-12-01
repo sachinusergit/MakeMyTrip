@@ -30,7 +30,7 @@ class ResultsPage(BasePage):
                     deadline = max(deadline, time.time() + 60)
                     continue
                 return False
-            time.sleep(1)
+            time.sleep(0.2)
         return False
 
     def _has_error_state(self):
@@ -50,7 +50,7 @@ class ResultsPage(BasePage):
                 if self.exists(by, 1):
                     self.click(by)
                     log.info('Tapped in-app "%s"', label)
-                    time.sleep(2)
+                    self.await_label_gone('retry', 2)
                     return True
             except Exception:
                 continue
@@ -83,19 +83,22 @@ class ResultsPage(BasePage):
         while time.time() < deadline:
             if self.exists(self.L.SEARCH_BUTTON, 1):
                 return
-            time.sleep(0.5)
+            time.sleep(0.1)
 
     def explore_results(self):
         size = self.driver.get_window_size()
         x = int(size['width'] / 2)
+        before = self.labels_lower()
         swipe(self.driver, x, int(size['height'] * 0.75), x, int(size['height'] * 0.35))
-        time.sleep(1)
+        self.await_labels_change(before, 2)
         by_return = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("RETURN")')
         if self.exists(by_return, 3):
+            before = self.labels_lower()
             self.click(by_return)
-            time.sleep(1.5)
+            self.await_labels_change(before, 2)
+        before = self.labels_lower()
         swipe(self.driver, int(size['width'] * 0.85), int(size['height'] * 0.55), int(size['width'] * 0.2), int(size['height'] * 0.55))
-        time.sleep(1)
+        self.await_labels_change(before, 2)
 
     def open_view_experience(self):
         cta = getattr(self.L, 'VIEW_EXPERIENCE_CTA', None)
@@ -107,13 +110,15 @@ class ResultsPage(BasePage):
     def tour_view_experience(self):
         size = self.driver.get_window_size()
         x = int(size['width'] / 2)
+        before = self.labels_lower()
         swipe(self.driver, x, int(size['height'] * 0.78), x, int(size['height'] * 0.28))
-        time.sleep(1)
+        self.await_labels_change(before, 2)
         for label in ('ALL', 'CABIN SEATING', 'MEALS'):
             by = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{label}")')
             if self.exists(by, 3):
+                before = self.labels_lower()
                 self.click(by)
-                time.sleep(1)
+                self.await_labels_change(before, 1.5)
             else:
                 log.warning('Experience tab "%s" not found', label)
 
@@ -140,7 +145,7 @@ class ResultsPage(BasePage):
                     continue
             if not clicked:
                 self.click_in_app_close(wait=1)
-            time.sleep(1.5)
+            self.await_label_gone('flight experience', 2)
         if self.exists(header, 0.5):
             log.warning('Still on Flight Experience screen after in-app back attempts')
             return False

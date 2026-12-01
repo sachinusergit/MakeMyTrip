@@ -42,7 +42,7 @@ class HomePage(BasePage):
                 try:
                     if self.exists(cand, 0.5):
                         self.click(cand)
-                        time.sleep(0.6)
+                        self.await_label_gone(label.lower(), 1.5)
                         break
                 except Exception:
                     continue
@@ -56,7 +56,6 @@ class HomePage(BasePage):
             self.visible((AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().resourceId("com.makemytrip:id/rvCalendarMonth")'), 5)
         except Exception:
             pass
-        time.sleep(1.0)
 
     def open_return_calendar(self):
         self._selecting = 'return'
@@ -88,7 +87,7 @@ class HomePage(BasePage):
                 log.warning('Search tap attempt %d failed: %s', attempt, e)
             self.dismiss_popups()
             self._close_overlays()
-            time.sleep(0.5)
+            time.sleep(0.1)
         self.click(self.L.SEARCH_BUTTON)
 
     def select_date(self, day, month, year):
@@ -159,10 +158,11 @@ class HomePage(BasePage):
                     x = rect['x'] + rect['width'] // 2
                     y = rect['y'] + rect['height'] // 2
                     self.driver.tap([(x, y)], 120)
-                    for _ in range(6):
-                        time.sleep(0.5)
+                    deadline = time.time() + 3
+                    while time.time() < deadline:
                         if self._date_selected(target, mode):
                             return
+                        time.sleep(0.15)
                     break
             if rects:
                 if min(r['y'] for r in rects) < rv_top + 20:
@@ -188,11 +188,16 @@ class HomePage(BasePage):
         x = int(size['width'] / 2)
         near = int(size['height'] * 0.31)
         far = int(size['height'] * 0.76)
+        before = self._calendar_state()
         if later:
             swipe(self.driver, x, far, x, near)
         else:
             swipe(self.driver, x, near, x, far)
-        time.sleep(0.8)
+        deadline = time.time() + 1.5
+        while time.time() < deadline:
+            if self._calendar_state() != before:
+                return
+            time.sleep(0.15)
 
     def _calendar_state(self):
         try:

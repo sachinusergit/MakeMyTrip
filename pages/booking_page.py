@@ -40,7 +40,7 @@ class BookingPage(BasePage):
         while time.time() < deadline:
             if self._details_state() == expected:
                 return True
-            time.sleep(0.5)
+            time.sleep(0.15)
         return self._details_state() == expected
 
     def _tap_toggle(self, by):
@@ -57,7 +57,6 @@ class BookingPage(BasePage):
                 cy = r['y'] + r['height'] // 2
                 if r['height'] > 0 and r['width'] > 0 and min_y <= cy <= max_y and 0 <= cx < size['width']:
                     self.driver.tap([(cx, cy)], 100)
-                    time.sleep(0.8)
                     return True
             except Exception:
                 continue
@@ -118,8 +117,11 @@ class BookingPage(BasePage):
                 except Exception:
                     continue
             self.driver.tap([(tap_x, tap_y)], 100)
-            time.sleep(1.0)
+            deadline = time.time() + 2.5
             after = self._footer_total()
+            while after == before and time.time() < deadline:
+                time.sleep(0.1)
+                after = self._footer_total()
             if before is None or after is None or after > before:
                 return
             if attempt >= 2 and after == before:
@@ -157,7 +159,6 @@ class BookingPage(BasePage):
             swipe(self.driver, x, bottom, x, top)
         else:
             swipe(self.driver, x, top, x, bottom)
-        time.sleep(0.8)
 
     def _footer_total(self):
         try:
@@ -177,8 +178,9 @@ class BookingPage(BasePage):
         by = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{text}")')
         el = self.visible(by)
         rect = el.rect
+        before = self.labels_lower()
         self.driver.tap([(rect['x'] + rect['width'] // 2, rect['y'] + rect['height'] // 2)], 100)
-        time.sleep(1.0)
+        self.await_labels_change(before, 2)
 
     def continue_next(self):
         el = self._await_continue(45)
@@ -187,11 +189,12 @@ class BookingPage(BasePage):
             raise AssertionError('CONTINUE not visible (page did not load and retry failed)')
         rect = el.rect
         size = self.driver.get_window_size()
+        before = self.labels_lower()
         if rect['height'] >= 40 and rect['y'] + rect['height'] <= size['height'] - 8:
             el.click()
         else:
             self.driver.tap([(int(size['width'] * 0.78), int(size['height'] * 0.94))], 100)
-        time.sleep(1.0)
+        self.await_labels_change(before, 2)
         self.recover_error_state()
 
     def _await_continue(self, timeout=45):
@@ -206,7 +209,7 @@ class BookingPage(BasePage):
             if self.recover_error_state():
                 deadline = time.time() + timeout
                 continue
-            time.sleep(1)
+            time.sleep(0.15)
         return None
 
     def _dump_debug_source(self, tag):
@@ -219,16 +222,18 @@ class BookingPage(BasePage):
 
     def verify_policy_and_fare(self):
         if self.exists(self.L.FARE_ICON, 5):
+            before = self.labels_lower()
             self.click(self.L.FARE_ICON)
-            time.sleep(1.5)
+            self.await_labels_change(before, 2)
             entries = self.capture_text_entries()
             self.store_details(FARE_DETAILS, 'TRIP DETAILS FARE INFO', entries)
             self.click_in_app_close(wait=3)
-            time.sleep(0.5)
+            self.await_labels_change(set(before) | {t for _, _, t in entries}, 1.5)
         for txt in ('VIEW FLIGHT & FARE DETAILS', 'VIEW FLIGHT'):
             by = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().textContains("{txt}")')
             if self.exists(by, 2):
+                before = self.labels_lower()
                 self.click(by)
-                time.sleep(1)
+                self.await_labels_change(before, 2)
                 self.click_in_app_close(wait=3)
                 break

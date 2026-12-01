@@ -1,6 +1,6 @@
 import time
 from appium.webdriver.common.appiumby import AppiumBy
-from utils.waits import click, type_text, exists, wait_visible, screen_text_entries
+from utils.waits import click, type_text, exists, wait_visible, screen_labels, screen_text_entries
 from utils.config import load_config
 from locators.locators import get_locators
 from utils.logger import get_logger
@@ -44,7 +44,7 @@ class BasePage:
             size = self.driver.get_window_size()
             self.driver.tap([(int(size['width'] * 0.5), int(size['height'] * 0.18))], 100)
             log.info('Dismissed promo overlay')
-            time.sleep(1)
+            self.await_label_gone('explore offers', 1.5)
             return True
         except Exception as e:
             log.warning('Promo overlay dismissal failed: %s', e)
@@ -61,7 +61,7 @@ class BasePage:
                     if el.is_displayed():
                         el.click()
                         log.info('Dismissed popup via "%s"', text)
-                        time.sleep(0.6)
+                        self.await_label_gone(text.lower(), 1.0)
                         return True
                 except Exception:
                     continue
@@ -91,6 +91,37 @@ class BasePage:
     def capture_text_entries(self):
         return screen_text_entries(self.driver)
 
+    def labels_lower(self):
+        return {k.strip().lower() for k in screen_labels(self.driver)}
+
+    def await_labels_change(self, before, timeout=2.0):
+        before_keys = set(before) if isinstance(before, (set, frozenset)) else {
+            str(k).strip().lower() for k in before}
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self.labels_lower() != before_keys:
+                return True
+            time.sleep(0.1)
+        return False
+
+    def await_label(self, term, timeout=3.0):
+        term = term.lower()
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if any(term in k for k in self.labels_lower()):
+                return True
+            time.sleep(0.1)
+        return False
+
+    def await_label_gone(self, term, timeout=3.0):
+        term = term.lower()
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if not any(term in k for k in self.labels_lower()):
+                return True
+            time.sleep(0.1)
+        return False
+
     def store_details(self, path, title, entries, append=True):
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -111,14 +142,14 @@ class BasePage:
         if self.exists(by, 1):
             self.click(by)
             log.info('Recovered page via retry/refresh label')
-            time.sleep(3)
+            self.await_label_gone('retry', 1.5)
             return True
         by = (AppiumBy.ANDROID_UIAUTOMATOR,
               'new UiSelector().descriptionMatches("(?i)^(retry|try again|refresh|refresh page)$")')
         if self.exists(by, 0.5):
             self.click(by)
             log.info('Recovered page via retry/refresh description')
-            time.sleep(3)
+            self.await_label_gone('retry', 1.5)
             return True
         for rid in ('com.makemytrip:id/retry_button', 'com.makemytrip:id/btn_retry',
                     'com.makemytrip:id/retry', 'com.makemytrip:id/iv_refresh'):
@@ -126,7 +157,7 @@ class BasePage:
             if self.exists(by, 0.5):
                 self.click(by)
                 log.info('Recovered page via %s', rid)
-                time.sleep(3)
+                self.await_label_gone('retry', 1.5)
                 return True
         return False
 

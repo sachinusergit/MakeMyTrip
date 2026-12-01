@@ -242,34 +242,39 @@ class ReviewPaymentPage(BasePage):
 
     def _skip_optional_extras(self, scroll_review=False):
         if self.exists(self.L.TRIP_SECURE_DECLINE, 1):
+            before = self.labels_lower()
             self.click(self.L.TRIP_SECURE_DECLINE)
             log.info('Trip Secure: Book without Trip Secure')
-            time.sleep(1.5)
+            self.await_labels_change(before, 2)
             return True
         if self.exists(self.L.MEAL_DIALOG_HINT, 1):
             if self.exists(self.L.CONTINUE_LABEL, 1):
+                before = self.labels_lower()
                 self.click(self.L.CONTINUE_LABEL)
                 log.info('Meal dialog: Continue (skipping free meal)')
-                time.sleep(1.5)
+                self.await_labels_change(before, 2)
                 return True
         if self.exists(self.L.NO_LET_ME_CHOOSE, 1):
+            before = self.labels_lower()
             self.click(self.L.NO_LET_ME_CHOOSE)
             log.info('Seat dialog: No, Let Me Choose')
-            time.sleep(1.5)
+            self.await_labels_change(before, 2)
             return True
         if self.exists(self.L.CONFIRM_CONTINUE, 1):
             if scroll_review:
                 self._nudge_scroll()
+            before = self.labels_lower()
             self.click(self.L.CONFIRM_CONTINUE)
             log.info('Clicked Confirm & continue')
-            time.sleep(2)
+            self.await_labels_change(before, 2)
             return True
         for label in DISMISS_LABELS:
             by = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{label}")')
             if self.exists(by, 1):
+                before = self.labels_lower()
                 self.click(by)
                 log.info('Dismissed popup via "%s"', label)
-                time.sleep(1)
+                self.await_labels_change(before, 2)
                 return True
         return False
 
