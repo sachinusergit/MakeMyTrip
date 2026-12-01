@@ -5,6 +5,14 @@ from pathlib import Path
 from utils.config import load_config
 
 GENDER_SEQUENCE = ('MALE', 'FEMALE')
+GENDER_BY_NAME = {
+    'aman sharma': 'MALE',
+    'raj thakur': 'MALE',
+    'om birla': 'MALE',
+    'sita kapoor': 'FEMALE',
+    'riya saxena': 'FEMALE',
+    'rajeshwar sisodia': 'MALE',
+}
 HEADER_ALIASES = {
     'adults': ('adults', 'adult'),
     'children': ('childs', 'children', 'child'),
@@ -56,7 +64,9 @@ def _split_name(full_name):
 
 def _person(full_name, index):
     first, last = _split_name(full_name)
-    return {'first': first, 'last': last, 'gender': GENDER_SEQUENCE[index % len(GENDER_SEQUENCE)]}
+    key = f'{first} {last}'.strip().lower()
+    gender = GENDER_BY_NAME.get(key, GENDER_SEQUENCE[index % len(GENDER_SEQUENCE)])
+    return {'first': first, 'last': last, 'gender': gender}
 
 
 def _random_infant_dob(travel_date=None):
@@ -86,7 +96,7 @@ def _from_config(travellers, group, count):
         people.append({
             'first': first,
             'last': travellers.get(f'{singular}{i}_last', ''),
-            'gender': travellers.get(f'{singular}{i}_gender', GENDER_SEQUENCE[(i - 1) % len(GENDER_SEQUENCE)]),
+            'gender': GENDER_BY_NAME.get((travellers.get(f'{singular}{i}_first','') + ' ' + travellers.get(f'{singular}{i}_last','')).strip().lower(), travellers.get(f'{singular}{i}_gender', GENDER_SEQUENCE[(i - 1) % len(GENDER_SEQUENCE)])),
         })
     return people
 
