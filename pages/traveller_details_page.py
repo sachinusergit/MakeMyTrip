@@ -575,13 +575,42 @@ class TravellerDetailsPage(BasePage):
             return []
 
     def _pick_gender(self, gender):
-        text = 'FEMALE' if str(gender).upper().startswith('F') else 'MALE'
-        by = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{text}")')
-        el = self._find_displayed(by)
-        if el:
-            self._tap(el)
-            return True
-        return self._tap_label(text.lower())
+        want = 'FEMALE' if str(gender).upper().startswith('F') else 'MALE'
+        for attempt in range(4):
+            if self._gender_selected(want):
+                log.info('GENDER: %s selected', want)
+                return True
+            by = (AppiumBy.ANDROID_UIAUTOMATOR,
+                  f'new UiSelector().resourceId("com.makemytrip:id/gender_option").text("{want}")')
+            el = self._find_displayed(by)
+            if not el:
+                el = self._find_displayed((AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{want}")'))
+            if el:
+                self._tap(el)
+                deadline = time.time() + 2
+                while time.time() < deadline:
+                    if self._gender_selected(want):
+                        log.info('GENDER: selected %s (attempt %s)', want, attempt + 1)
+                        return True
+                    time.sleep(0.1)
+            self._nudge_modal()
+        log.warning('GENDER: could not verify %s selected on UI', want)
+        return False
+
+    def _gender_selected(self, want):
+        by = (AppiumBy.ANDROID_UIAUTOMATOR,
+              f'new UiSelector().resourceId("com.makemytrip:id/gender_option").text("{want}")')
+        for el in self._find_all(by):
+            try:
+                if not el.is_displayed():
+                    continue
+                sel = (el.get_attribute('selected') or '').lower() == 'true'
+                chk = (el.get_attribute('checked') or '').lower() == 'true'
+                if sel or chk:
+                    return True
+            except Exception:
+                continue
+        return False
 
     def _fill_name(self, first, last):
         fields = self._edit_fields()
