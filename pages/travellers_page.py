@@ -87,15 +87,12 @@ class TravellersPage(BasePage):
     def _select_cabin_premium_economy_visible(self):
         premium = getattr(self.L, 'PREMIUM_ECONOMY', None)
         business = getattr(self.L, 'BUSINESS', None)
-        # If Premium Economy is already selected by app state, make change visible:
-        # tap Business first, then tap Premium Economy (2nd option) again.
+        # If Premium Economy already selected by app state, verify/log and make visible change to Business.
         if premium and self._is_selected(premium):
-            log.info('CABIN: Premium Economy already selected by app; making visible change')
-            if business and self._tap_locator(business, 'Business', 3):
-                self.await_labels_change([], 1.5)
-            self._tap_locator(premium, 'Premium Economy', 4, required=True)
+            log.info('CABIN: Premium Economy already selected by app; selecting Business as visible change')
+            self._tap_locator(business, 'Business', 4, required=True)
             return
-        # Otherwise select Premium Economy explicitly.
+        # Otherwise select Premium Economy explicitly (2nd option).
         self._tap_locator(premium, 'Premium Economy', 4, required=True)
 
     def _tap_locator(self, by, label, attempts=3, required=False):
