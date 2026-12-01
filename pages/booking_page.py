@@ -181,7 +181,10 @@ class BookingPage(BasePage):
         time.sleep(1.0)
 
     def continue_next(self):
-        el = self.visible(self.L.CONTINUE)
+        el = self._await_continue(45)
+        if el is None:
+            self._dump_debug_source('continue_missing')
+            raise AssertionError('CONTINUE not visible (page did not load and retry failed)')
         rect = el.rect
         size = self.driver.get_window_size()
         if rect['height'] >= 40 and rect['y'] + rect['height'] <= size['height'] - 8:
@@ -189,6 +192,30 @@ class BookingPage(BasePage):
         else:
             self.driver.tap([(int(size['width'] * 0.78), int(size['height'] * 0.94))], 100)
         time.sleep(1.0)
+        self.recover_error_state()
+
+    def _await_continue(self, timeout=45):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                for e in self.driver.find_elements(*self.L.CONTINUE):
+                    if e.is_displayed():
+                        return e
+            except Exception:
+                pass
+            if self.recover_error_state():
+                deadline = time.time() + timeout
+                continue
+            time.sleep(1)
+        return None
+
+    def _dump_debug_source(self, tag):
+        try:
+            path = ROOT / 'logs' / f'debug_{tag}.xml'
+            path.write_text(self.driver.page_source, encoding='utf-8')
+            log.error('Page state dumped to %s', path)
+        except Exception:
+            pass
 
     def verify_policy_and_fare(self):
         if self.exists(self.L.FARE_ICON, 5):

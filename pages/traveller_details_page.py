@@ -47,6 +47,9 @@ class TravellerDetailsPage(BasePage):
         while time.time() < deadline:
             if self._find_displayed(PAX_TITLE) or self._find_displayed(EMAIL_CTA):
                 return True
+            if self.recover_error_state():
+                deadline = time.time() + timeout
+                continue
             time.sleep(1)
         raise AssertionError('Traveller details page did not load')
 

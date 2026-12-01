@@ -125,6 +125,31 @@ class BasePage:
             log.warning('Store details failed (%s): %s', path, e)
             return False
 
+    def recover_error_state(self):
+        by = (AppiumBy.ANDROID_UIAUTOMATOR,
+              'new UiSelector().textMatches("(?i)^(retry|try again|refresh page|refresh)$")')
+        if self.exists(by, 1):
+            self.click(by)
+            log.info('Recovered page via retry/refresh label')
+            time.sleep(3)
+            return True
+        by = (AppiumBy.ANDROID_UIAUTOMATOR,
+              'new UiSelector().descriptionMatches("(?i)^(retry|try again|refresh|refresh page)$")')
+        if self.exists(by, 0.5):
+            self.click(by)
+            log.info('Recovered page via retry/refresh description')
+            time.sleep(3)
+            return True
+        for rid in ('com.makemytrip:id/retry_button', 'com.makemytrip:id/btn_retry',
+                    'com.makemytrip:id/retry', 'com.makemytrip:id/iv_refresh'):
+            by = (AppiumBy.ID, rid)
+            if self.exists(by, 0.5):
+                self.click(by)
+                log.info('Recovered page via %s', rid)
+                time.sleep(3)
+                return True
+        return False
+
     def type(self, by, value): type_text(self.driver, by, value, self.cfg.get('explicit_wait',20))
     def visible(self, by): return wait_visible(self.driver, by, self.cfg.get('explicit_wait',20))
     def exists(self, by, timeout=5): return exists(self.driver, by, timeout)

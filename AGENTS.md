@@ -56,7 +56,7 @@ These requirements must always be honored when working on or running this projec
 
 ## Navigation / interaction rules
 15. NEVER call `driver.back()` / `self.back()` on your own ("self back"). Always use the app's own visible controls (in-app back arrow, MODIFY SEARCH, close/X, CLOSE/GOT IT buttons) for navigation or dismissing screens.
-16. Retry the step that failed (locally, at that step) instead of resetting/restarting the whole flow. UI interactions must be flakiness-free: verify each action's effect and re-attempt the same action if the expected state was not reached.
+16. Retry the step that failed (locally, at that step) instead of resetting/restarting the whole flow. UI interactions must be flakiness-free: verify each action's effect and re-attempt the same action if the expected state was not reached. If a page shows the app's loading-skeleton / network-error screen with a retry/refresh control (`Retry` / `Try Again` / `Refresh`), tap it and wait for the page to load; `BasePage.recover_error_state()` handles this automatically inside `BookingPage.continue_next` and `TravellerDetailsPage.wait_loaded`.
 17. Dismiss every promo/popup overlay that blocks the UI before interacting with screens (e.g. the home "Travel Ka Muhurat Sale / EXPLORE OFFERS" bottom sheet, permission prompts, upsell sheets).
     - Implementation: `BasePage.dismiss_popups()`; promo overlays are dismissed by tapping the scrim outside the sheet.
 18. The app opens on the new home page. The flight search form is reached by tapping the "Flights" tile (`com.makemytrip:id/container` with text `Flights`); the legacy `search_button_flat` only exists on the flight search form.
