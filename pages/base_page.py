@@ -162,6 +162,7 @@ class BasePage:
         return False
 
     def type(self, by, value): type_text(self.driver, by, value, self.cfg.get('explicit_wait',20))
-    def visible(self, by): return wait_visible(self.driver, by, self.cfg.get('explicit_wait',20))
+    def visible(self, by, timeout=None):
+        return wait_visible(self.driver, by, timeout or self.cfg.get('explicit_wait', 20))
     def exists(self, by, timeout=5): return exists(self.driver, by, timeout)
     def back(self): self.driver.back()

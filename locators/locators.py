@@ -25,6 +25,8 @@ class AndroidLocators:
     INFANT_COUNT = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().resourceId("com.makemytrip:id/tv_count").instance(2)')
     NEXT = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("NEXT")')
     PREMIUM_ECONOMY = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("Premium Economy")')
+    ECONOMY = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textMatches("(?i)^Economy$")')
+    BUSINESS = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("Business")')
     VIEW_EXPERIENCE = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textContains("View Experience")')
     VIEW_EXPERIENCE_CTA = (AppiumBy.ID, 'com.makemytrip:id/viewExperienceCta')
     BOOK = (AppiumBy.ID, 'com.makemytrip:id/book_button_lock')
