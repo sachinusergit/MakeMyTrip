@@ -1,6 +1,6 @@
 import time
 from appium.webdriver.common.appiumby import AppiumBy
-from utils.waits import click, type_text, exists, wait_visible
+from utils.waits import click, type_text, exists, wait_visible, screen_text_entries
 from utils.config import load_config
 from locators.locators import get_locators
 from utils.logger import get_logger
@@ -89,27 +89,7 @@ class BasePage:
                 continue
         return False
     def capture_text_entries(self):
-        entries = []
-        seen = set()
-        try:
-            elements = self.driver.find_elements(
-                AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textMatches(".+")')
-        except Exception:
-            return entries
-        for el in elements:
-            try:
-                if not el.is_displayed():
-                    continue
-                t = (el.text or '').strip()
-                if not t or len(t) > 200 or t in seen:
-                    continue
-                seen.add(t)
-                r = el.rect
-                entries.append((r['y'], r['x'], t))
-            except Exception:
-                continue
-        entries.sort(key=lambda x: (x[0], x[1]))
-        return entries
+        return screen_text_entries(self.driver)
 
     def store_details(self, path, title, entries, append=True):
         try:

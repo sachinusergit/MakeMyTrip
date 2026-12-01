@@ -1,9 +1,65 @@
+import html
+import re
+
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.common.actions.action_builder import ActionBuilder
 from selenium.webdriver.common.actions.interaction import POINTER_TOUCH
 from selenium.webdriver.common.actions.pointer_input import PointerInput
 from selenium.webdriver.common.actions.mouse_button import MouseButton
+
+NODE_TEXT_RE = re.compile(r'<[A-Za-z][^>]*?text="([^"]+)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"')
+
+
+def _screen_bounds(driver):
+    try:
+        size = driver.get_window_size()
+        return size['width'], size['height']
+    except Exception:
+        return 1080, 2400
+
+
+def screen_labels(driver):
+    labels = {}
+    try:
+        src = driver.page_source
+    except Exception:
+        return labels
+    w, h = _screen_bounds(driver)
+    for m in NODE_TEXT_RE.finditer(src):
+        label = html.unescape(m.group(1)).strip()
+        if not label:
+            continue
+        x1, y1, x2, y2 = (int(m.group(i)) for i in range(2, 6))
+        if x2 <= x1 or y2 <= y1:
+            continue
+        if y2 <= 0 or y1 >= h or x2 <= 0 or x1 >= w:
+            continue
+        labels.setdefault(label, ((x1 + x2) // 2, (y1 + y2) // 2))
+    return labels
+
+
+def screen_text_entries(driver):
+    entries = []
+    try:
+        src = driver.page_source
+    except Exception:
+        return entries
+    w, h = _screen_bounds(driver)
+    seen = set()
+    for m in NODE_TEXT_RE.finditer(src):
+        t = html.unescape(m.group(1)).strip()
+        if not t or len(t) > 200 or t in seen:
+            continue
+        x1, y1, x2, y2 = (int(m.group(i)) for i in range(2, 6))
+        if x2 <= x1 or y2 <= y1:
+            continue
+        if y2 <= 0 or y1 >= h or x2 <= 0 or x1 >= w:
+            continue
+        seen.add(t)
+        entries.append((y1, x1, t))
+    entries.sort()
+    return entries
 
 def wait_visible(driver, by, timeout=20):
     return WebDriverWait(driver, timeout).until(EC.visibility_of_element_located(by))
