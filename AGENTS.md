@@ -88,10 +88,12 @@ These requirements must always be honored when working on or running this projec
 39. Payment page reached = PASS: store all visible details to `reports/payment_details.txt` + `reports/payment_page.png`. Sold-out after fare recheck = terminal PASS (rule 14). Never fail the scenario for either outcome.
 40. All new directives/commands must be recorded in this file (AGENTS.md) so they persist across sessions.
 41. Execution speed (from the add-ons page onward): the add-ons/payment navigation must use the fast label loop - `ReviewPaymentPage._screen_labels()` parses `driver.page_source` once per iteration (regex over `text` + `bounds`; Appium page source uses class-named tags like `<android.widget.TextView>`, not `<node>`), `_tap_first`/`_tap_continue_flow` tap by coordinates, and `_tap_continue_flow` waits up to ~20s for the page labels to change instead of long blind sleeps. Never reintroduce per-candidate `exists(..., 1s)` chains (the old loop burned ~12-20s per CONTINUE click) in these hot paths. `_visible_texts()` (per-element `is_displayed()`) is only for one-off diagnostics, not loops.
+42. Fast execution MUST also apply to local terminal runs: the local one-liner uses the same code path (`run_tests.cmd android @mmt` -> behave -> pages), the same fast UiAutomator2 settings in `utils/driver_factory.py` and the same fast add-ons/payment loop (rule 41). Do not add slow per-candidate `exists(..., 1s)` chains or long blind sleeps in the traveller/add-ons/payment flow. Verified CI run 46684361283: 10 CONTINUE clicks in ~48s and the payment page ~45s after PROCEED TO PAYMENT.
 
 ## Commands (reference)
 - Local/CI test run: `run_tests.cmd android @mmt` (Appium at `http://127.0.0.1:4723`).
-- Local one-liner (PowerShell): `cd C:\Users\sachi\IdeaProjects\AI-Augumented\legacy\makemytrip-bdd; .\run_tests.cmd android @mmt`
+- Local one-liner (PowerShell, fast): `cd C:\Users\sachi\IdeaProjects\AI-Augumented\legacy\makemytrip-bdd; .\run_tests.cmd android @mmt`
+- CI trigger one-liner: `gh workflow run android-bdd.yml --ref main --repo sachinusergit/MakeMyTrip`
 - CI runner: `C:\Users\sachi\actions-runner-mmt\run.cmd`.
 - Push: `git push origin main` (remote `https://github.com/sachinusergit/MakeMyTrip.git`; PAT never stored).
-- Reports after a run: `reports/extent-report.html`, `reports/cucumber-report.html`, `reports/cucumber.json`, `reports/payment_details.txt`, `reports/payment_page.png`.
+- Reports after a run: `reports/extent-report.html`, `reports/cucumber-report.html`, `reports/cucumber.json`, `reports/payment_details.txt`, `reports/payment_page.png`, `reports/fare_details.txt`.
