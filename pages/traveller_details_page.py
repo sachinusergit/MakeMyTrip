@@ -334,8 +334,8 @@ class TravellerDetailsPage(BasePage):
         return self._form_open()
 
     def _myra_open(self):
-        return bool(self._find_all((AppiumBy.ANDROID_UIAUTOMATOR,
-                                    'new UiSelector().description("Close Myra")')))
+        return self._find_displayed((AppiumBy.ANDROID_UIAUTOMATOR,
+                                     'new UiSelector().description("Close Myra")')) is not None
 
     def _close_myra(self):
         el = self._find_displayed((AppiumBy.ANDROID_UIAUTOMATOR,
@@ -550,11 +550,11 @@ class TravellerDetailsPage(BasePage):
         raise AssertionError(f'Add traveller form did not open for {kind}')
 
     def _form_open(self):
-        return bool(self._find_all(CONFIRM))
+        return self._find_displayed(CONFIRM) is not None
 
     def _contact_sheet_open(self):
         email = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("Email")')
-        return bool(self._find_all(email)) and self._form_open()
+        return self._find_displayed(email) is not None and self._form_open()
 
     def _wait_form(self, open_state, timeout=5):
         deadline = time.time() + timeout
