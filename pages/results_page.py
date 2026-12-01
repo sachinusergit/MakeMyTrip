@@ -57,33 +57,48 @@ class ResultsPage(BasePage):
         return False
 
     def return_to_search_form(self):
-        for label in ('MODIFY SEARCH', 'Modify Search', 'MODIFY', 'CHANGE SEARCH'):
-            by = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().textContains("{label}")')
-            if self.exists(by, 1):
-                self.click(by)
-                self._await_search_form()
-                return
-        for desc in ('Back', 'Navigate up', 'back'):
-            by = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().description("{desc}")')
-            if self.exists(by, 1):
-                self.click(by)
-                self._await_search_form()
-                return
-        for rid in ('com.makemytrip:id/back_button_new', 'com.makemytrip:id/tv_left_button',
-                    'com.makemytrip:id/iv_back', 'com.makemytrip:id/back_button'):
-            by = (AppiumBy.ID, rid)
-            if self.exists(by, 1):
-                self.click(by)
-                self._await_search_form()
-                return
-        raise AssertionError('Could not return to flight search form via in-app controls')
-
-    def _await_search_form(self):
-        deadline = time.time() + 15
-        while time.time() < deadline:
+        if self.exists(self.L.SEARCH_BUTTON, 1):
+            return
+        for attempt in range(6):
+            self.dismiss_popups()
+            self.recover_error_state()
             if self.exists(self.L.SEARCH_BUTTON, 1):
                 return
+            for label in ('MODIFY SEARCH', 'Modify Search', 'MODIFY', 'CHANGE SEARCH', 'Change Search'):
+                by = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().textContains("{label}")')
+                if self.exists(by, 1):
+                    self.click(by)
+                    if self._await_search_form(6):
+                        return
+            for desc in ('Back', 'Navigate up', 'back'):
+                by = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().descriptionMatches("(?i)^{desc}$")')
+                if self.exists(by, 1):
+                    self.click(by)
+                    if self._await_search_form(5):
+                        return
+            for rid in ('com.makemytrip:id/back_button_new', 'com.makemytrip:id/tv_left_button',
+                        'com.makemytrip:id/iv_back', 'com.makemytrip:id/back_button'):
+                by = (AppiumBy.ID, rid)
+                if self.exists(by, 1):
+                    self.click(by)
+                    if self._await_search_form(5):
+                        return
+            self.click_in_app_close(wait=1)
+            if self._await_search_form(3):
+                return
+            log.warning('Return-to-search attempt %d did not reach search form', attempt + 1)
+        if self.exists(self.L.SEARCH_BUTTON, 2):
+            return
+        raise AssertionError('Could not return to flight search form via in-app controls')
+
+    def _await_search_form(self, timeout=15):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self.exists(self.L.SEARCH_BUTTON, 1):
+                return True
+            self.recover_error_state()
             time.sleep(0.1)
+        return self.exists(self.L.SEARCH_BUTTON, 1)
 
     def explore_results(self):
         size = self.driver.get_window_size()

@@ -51,15 +51,17 @@ def step_search(context):
             log.info('FLIGHTS FOUND on attempt %d', attempt)
             return
         log.warning('No flight cards for selected dates (attempt %d); changing dates', attempt)
-        _change_dates(context)
+        _change_dates(context, attempt)
     raise AssertionError('No flights available for any selected date after 4 attempts')
 
-def _change_dates(context):
+def _change_dates(context, attempt=1):
     try:
         context.results.return_to_search_form()
     except Exception as e:
-        log.warning('Could not return to search form via in-app control: %s', e)
-        raise
+        log.warning('Return-to-search failed (attempt %d): %s; retrying in-app', attempt, e)
+        context.results.dismiss_popups()
+        context.results.recover_error_state()
+        context.results.return_to_search_form()
     context.home = HomePage(context.driver)
     assert context.home.is_loaded(), 'Flight search not loaded while changing dates'
     dep, ret = next_trip_dates()
