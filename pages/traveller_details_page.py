@@ -46,7 +46,9 @@ class TravellerDetailsPage(BasePage):
         deadline = time.time() + timeout
         while time.time() < deadline:
             low = self._labels_lower()
-            if 'add email id' in low or 'kindly add all travellers before proceeding' in low:
+            if ('traveller details' in low or 'add email id' in low
+                    or 'kindly add all travellers before proceeding' in low
+                    or any(k.startswith('adult') for k in low)):
                 return True
             if self.recover_error_state():
                 deadline = time.time() + timeout
