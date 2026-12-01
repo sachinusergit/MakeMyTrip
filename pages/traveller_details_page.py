@@ -490,6 +490,10 @@ class TravellerDetailsPage(BasePage):
                     return int(m.group(1))
             except Exception:
                 continue
+        for _, _, _, _, t in screen_text_boxes(self.driver):
+            m = re.match(r'(\d+)\s*/\s*(\d+)', t)
+            if m and int(m.group(2)) == total:
+                return int(m.group(1))
         return None
 
     def _person_present(self, first, last):
