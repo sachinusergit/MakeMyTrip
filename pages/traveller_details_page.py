@@ -97,16 +97,14 @@ class TravellerDetailsPage(BasePage):
         processed = set()
         for _ in range(total * 2 + 4):
             self._scroll_to_header(kind)
-            boxes = screen_text_boxes(self.driver)
-            count = self._section_count(total, boxes)
+            count = self._section_count(total)
             if count is not None and count >= total:
                 log.info('%s SECTION COMPLETE: %d/%d added', kind.upper(), count, total)
                 return True
-            rows = [r for r in self._section_rows(kind, boxes) if r not in processed]
+            rows = [r for r in self._section_rows(kind) if r not in processed]
             if not rows:
                 self._scroll_down()
-                boxes = screen_text_boxes(self.driver)
-                rows = [r for r in self._section_rows(kind, boxes) if r not in processed]
+                rows = [r for r in self._section_rows(kind) if r not in processed]
                 if not rows:
                     break
             name = rows[0]
@@ -157,7 +155,7 @@ class TravellerDetailsPage(BasePage):
             if el:
                 self._tap(el)
                 self._save_toast_screenshot('extra_infant_attempt')
-                toast = self._capture_toast(2) or self._capture_new_warning(before, 3)
+                toast = self._capture_toast(1.5) or self._capture_new_warning(before, 1.5)
             else:
                 log.warning('Extra infant CTA not found; skipping attempt')
         except Exception as e:
@@ -300,6 +298,7 @@ class TravellerDetailsPage(BasePage):
         return False
 
     def _tap_pencil(self, name):
+        size = self.driver.get_window_size()
         for _ in range(3):
             if self._myra_open():
                 self._close_myra()
@@ -310,7 +309,6 @@ class TravellerDetailsPage(BasePage):
                 row = self._name_pos(name)
             if row is None:
                 return False
-            size = self.driver.get_window_size()
             cy = row[1]
             if cy > size['height'] * 0.62:
                 self._scroll_down(0.35)
@@ -324,32 +322,39 @@ class TravellerDetailsPage(BasePage):
                 return False
             deadline = time.time() + 1.5
             while time.time() < deadline:
+                if self._form_open():
+                    return True
                 if self._myra_open():
                     self._close_myra()
                     break
-                if self._form_open():
-                    return True
-                time.sleep(0.1)
+                time.sleep(0.05)
             else:
                 self._scroll_down(0.2)
                 continue
-            if self._form_open():
-                return True
         return self._form_open()
 
     def _myra_open(self):
-        return 'close myra' in self._labels_lower()
+        return bool(self._find_all((AppiumBy.ANDROID_UIAUTOMATOR,
+                                    'new UiSelector().description("Close Myra")')))
 
     def _close_myra(self):
-        if self._tap_label('close myra'):
-            time.sleep(0.2)
+        el = self._find_displayed((AppiumBy.ANDROID_UIAUTOMATOR,
+                                   'new UiSelector().description("Close Myra")'))
+        if el:
+            self._tap(el)
             return True
         return False
 
     def _name_pos(self, name):
-        for x1, y1, x2, y2, t in screen_text_boxes(self.driver):
-            if t == name:
-                return ((x1 + x2) // 2, (y1 + y2) // 2, y1, y2)
+        by = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{name}")')
+        for el in self._find_all(by):
+            try:
+                if el.is_displayed():
+                    r = el.rect
+                    if r['height'] > 0:
+                        return (r['x'] + r['width'] // 2, r['y'] + r['height'] // 2, r['y'], r['y'] + r['height'])
+            except Exception:
+                continue
         return None
 
     def _scroll_to_name(self, name):
@@ -416,17 +421,23 @@ class TravellerDetailsPage(BasePage):
                 return True
         return self._header_bounds().get(kind) is not None
 
-    def _header_bounds(self, boxes=None):
+    def _header_bounds(self):
         bounds = {}
-        for x1, y1, x2, y2, t in (boxes if boxes is not None else screen_text_boxes(self.driver)):
-            low = t.lower()
-            for kind in ('adult', 'child', 'infant'):
-                if low.startswith(kind):
-                    bounds.setdefault(kind, (y1, y2))
+        for kind, pattern in (('adult', 'ADULT'), ('child', 'CHILD'), ('infant', 'INFANT')):
+            by = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().textMatches("(?i)^{pattern}.*")')
+            for el in self._find_all(by):
+                try:
+                    if el.is_displayed():
+                        r = el.rect
+                        if r['height'] > 0:
+                            bounds.setdefault(kind, (r['y'], r['y'] + r['height']))
+                            break
+                except Exception:
+                    continue
         return bounds
 
-    def _section_rows(self, kind, boxes=None):
-        headers = self._header_bounds(boxes)
+    def _section_rows(self, kind):
+        headers = self._header_bounds()
         if kind not in headers:
             return []
         y0 = headers[kind][1]
@@ -434,12 +445,21 @@ class TravellerDetailsPage(BasePage):
         y1 = min(later) if later else None
         max_y = self.driver.get_window_size()['height'] * 0.88
         rows = []
-        for x1, by1, x2, by2, t in (boxes if boxes is not None else screen_text_boxes(self.driver)):
-            if x1 < 40 or x1 > 300 or not self._looks_like_name(t):
+        for el in self._find_all(PAX_NAME):
+            try:
+                if not el.is_displayed():
+                    continue
+                t = (el.text or '').strip()
+                if not self._looks_like_name(t):
+                    continue
+                r = el.rect
+                if r['height'] <= 0 or r['x'] < 40 or r['x'] > 300:
+                    continue
+                cy = r['y'] + r['height'] // 2
+                if cy > y0 and (y1 is None or cy < y1) and cy < max_y:
+                    rows.append((cy, t))
+            except Exception:
                 continue
-            cy = (by1 + by2) // 2
-            if cy > y0 and (y1 is None or cy < y1) and cy < max_y:
-                rows.append((cy, t))
         rows.sort()
         return [text for _, text in rows]
 
@@ -460,39 +480,43 @@ class TravellerDetailsPage(BasePage):
         except Exception:
             return False
 
-    def _section_count(self, total, boxes=None):
-        for x1, y1, x2, y2, t in (boxes if boxes is not None else screen_text_boxes(self.driver)):
-            m = re.match(r'(\d+)\s*/\s*(\d+)', t)
-            if m and int(m.group(2)) == total:
-                return int(m.group(1))
+    def _section_count(self, total):
+        for el in self._find_all(PAX_COUNT):
+            try:
+                if not el.is_displayed():
+                    continue
+                m = re.match(r'(\d+)\s*/\s*(\d+)', (el.text or '').strip())
+                if m and int(m.group(2)) == total:
+                    return int(m.group(1))
+            except Exception:
+                continue
         return None
 
     def _person_present(self, first, last):
-        full = f'{first} {last}'.strip().lower()
+        full = f'{first} {last}'.strip()
         if self._form_open():
             return False
-        if full in self._labels_lower():
+        if self._name_pos(full) is not None:
             return True
-        if self._scroll_to_name(f'{first} {last}'):
-            return full in self._labels_lower()
+        if self._scroll_to_name(full):
+            return self._name_pos(full) is not None
         return False
 
     def _wait_person_added(self, first, last, timeout=10):
-        full = f'{first} {last}'.strip().lower()
+        full = f'{first} {last}'.strip()
         deadline = time.time() + timeout
+        start = time.time()
         scrolled = False
         while time.time() < deadline:
-            low = self._labels_lower()
-            if 'gender' not in low and full in low:
+            if not self._form_open() and self._name_pos(full) is not None:
                 return True
-            if 'gender' not in low and not scrolled and time.time() > deadline - timeout + 1:
+            if not self._form_open() and not scrolled and time.time() - start > 0.6:
                 scrolled = True
-                self._scroll_to_name(f'{first} {last}')
-                if full in self._labels_lower():
+                self._scroll_to_name(full)
+                if self._name_pos(full) is not None:
                     return True
-            time.sleep(0.15)
-        low = self._labels_lower()
-        return 'gender' not in low and full in low
+            time.sleep(0.05)
+        return not self._form_open() and self._name_pos(full) is not None
 
     def _open_form(self, kind):
         cta = ADD_TEXT[kind].lower()
@@ -511,6 +535,12 @@ class TravellerDetailsPage(BasePage):
                     return True
             else:
                 try:
+                    el = self._find_displayed((AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{ADD_TEXT[kind]}")'))
+                    if el:
+                        self._tap(el)
+                except Exception:
+                    continue
+                try:
                     self.driver.find_element(*scrolled)
                 except Exception:
                     pass
@@ -520,18 +550,18 @@ class TravellerDetailsPage(BasePage):
         raise AssertionError(f'Add traveller form did not open for {kind}')
 
     def _form_open(self):
-        return 'gender' in self._labels_lower()
+        return bool(self._find_all(CONFIRM))
 
     def _contact_sheet_open(self):
-        low = self._labels_lower()
-        return 'contact information' in low or ('email' in low and 'confirm' in low)
+        email = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("Email")')
+        return bool(self._find_all(email)) and self._form_open()
 
     def _wait_form(self, open_state, timeout=5):
         deadline = time.time() + timeout
         while time.time() < deadline:
             if self._form_open() == open_state:
                 return True
-            time.sleep(0.1)
+            time.sleep(0.05)
         return self._form_open() == open_state
 
     def _edit_fields(self):
@@ -541,8 +571,13 @@ class TravellerDetailsPage(BasePage):
             return []
 
     def _pick_gender(self, gender):
-        text = 'female' if str(gender).upper().startswith('F') else 'male'
-        return self._tap_label(text)
+        text = 'FEMALE' if str(gender).upper().startswith('F') else 'MALE'
+        by = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{text}")')
+        el = self._find_displayed(by)
+        if el:
+            self._tap(el)
+            return True
+        return self._tap_label(text.lower())
 
     def _fill_name(self, first, last):
         fields = self._edit_fields()
@@ -667,13 +702,13 @@ class TravellerDetailsPage(BasePage):
     def _type_digits(self, value):
         for ch in str(value):
             self.driver.press_keycode(7 + int(ch))
-            time.sleep(0.06)
+            time.sleep(0.08)
 
     def _type_letters(self, value):
         for i, ch in enumerate(value):
             keycode = 29 + (ord(ch.lower()) - ord('a'))
             self.driver.press_keycode(keycode, metastate=1 if i == 0 else None)
-            time.sleep(0.05)
+            time.sleep(0.1)
 
     def _wait_pickers(self, timeout):
         deadline = time.time() + timeout
@@ -705,17 +740,19 @@ class TravellerDetailsPage(BasePage):
     def _confirm(self):
         for _ in range(4):
             self._hide_keyboard_safe()
-            if self._tap_label('confirm'):
+            el = self._find_displayed(CONFIRM)
+            if el:
+                self._tap(el)
                 if self._wait_form(False, 3):
                     return True
             else:
                 self._nudge_modal()
-            time.sleep(0.1)
+            time.sleep(0.05)
         return False
 
     def _email_visible(self, email):
-        mail = email.strip().lower()
-        return any(mail in k.lower() for k in self._labels())
+        by = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().textContains("{email.strip()}")')
+        return bool(self._find_displayed(by))
 
     def add_contact(self, email):
         if self._email_visible(email) and not self._form_open():
@@ -773,11 +810,11 @@ class TravellerDetailsPage(BasePage):
             self._tap(el)
             deadline = time.time() + 6
             while time.time() < deadline:
-                if 'traveller details' not in self._labels_lower():
+                if not self._find_displayed(PAX_TITLE):
                     return
                 if self._find_displayed(PROCEED):
                     return
-                time.sleep(0.15)
+                time.sleep(0.1)
         raise AssertionError('CONTINUE did not advance from traveller details')
 
     def _capture_footer_fare(self):
