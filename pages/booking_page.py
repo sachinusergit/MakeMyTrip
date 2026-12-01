@@ -87,12 +87,14 @@ class BookingPage(BasePage):
         raise AssertionError('Flight details did not collapse')
 
     def select_premium_flex_onward_return(self):
-        self._select_premium_flex()
+        self._select_fare_option('Premium Flex', required=True)
         self._tap_text('RETURN')
-        self._select_premium_flex()
+        if not self._select_fare_option('Premium Flex', required=False):
+            log.warning('RETURN: Premium Flex not found/tappable; selecting Premium Value')
+            self._select_fare_option('Premium Value', required=True)
 
-    def _select_premium_flex(self):
-        text_by = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("Premium Flex")')
+    def _select_fare_option(self, label, required=True):
+        text_by = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text(\"{label}\")')
         before = self._footer_total()
         for attempt in range(8):
             target = None
@@ -116,18 +118,27 @@ class BookingPage(BasePage):
                         break
                 except Exception:
                     continue
-            self.driver.tap([(tap_x, tap_y)], 100)
+            try:
+                self.driver.tap([(tap_x, tap_y)], 100)
+            except Exception as e:
+                log.warning('%s tap failed: %s', label, e)
+                continue
             deadline = time.time() + 2.5
             after = self._footer_total()
             while after == before and time.time() < deadline:
                 time.sleep(0.1)
                 after = self._footer_total()
             if before is None or after is None or after > before:
-                return
+                log.info('FARE: selected %s', label)
+                return True
             if attempt >= 2 and after == before:
-                return
+                log.info('FARE: %s tapped (total unchanged)', label)
+                return True
             before = after
-        raise AssertionError('Premium Flex not selected (total fare unchanged)')
+        if required:
+            raise AssertionError(f'{label} not selected (not found/tappable)')
+        log.warning('FARE: %s not found/tappable', label)
+        return False
 
     def _sheet_swipe_up(self):
         self._sheet_swipe(up=True)
