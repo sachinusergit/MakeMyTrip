@@ -34,18 +34,15 @@ class HomePage(BasePage):
         round_trip = getattr(self.L, 'ROUND_TRIP', None)
         if not round_trip:
             return True
-        if self.exists(round_trip, 2):
-            log.info('ROUND TRIP already selected/visible')
-            return True
-        for _ in range(3):
+        for attempt in range(3):
             try:
-                self.click(round_trip)
-            except Exception as e:
-                log.warning('ROUND TRIP tap failed: %s', e)
-            if self.exists(round_trip, 2):
-                log.info('ROUND TRIP selected')
+                el = self.visible(round_trip, 3)
+                el.click()
+                log.info('ROUND TRIP: tapped/selected visibly (attempt %s)', attempt + 1)
                 return True
-            self.dismiss_popups()
+            except Exception as e:
+                log.warning('ROUND TRIP tap failed (attempt %s): %s', attempt + 1, e)
+                self.dismiss_popups()
         log.warning('ROUND TRIP option not confirmed; continuing on current search form')
         return False
 
