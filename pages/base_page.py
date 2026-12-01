@@ -83,7 +83,7 @@ class BasePage:
             try:
                 if self.exists(by, wait):
                     self.click(by)
-                    time.sleep(0.8)
+                    time.sleep(0.2)
                     return True
             except Exception:
                 continue

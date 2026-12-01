@@ -8,7 +8,10 @@ from selenium.webdriver.common.actions.interaction import POINTER_TOUCH
 from selenium.webdriver.common.actions.pointer_input import PointerInput
 from selenium.webdriver.common.actions.mouse_button import MouseButton
 
-NODE_TEXT_RE = re.compile(r'<[A-Za-z][^>]*?text="([^"]+)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"')
+TAG_RE = re.compile(r'<[A-Za-z][^>]*>')
+ATTR_TEXT_RE = re.compile(r'\btext="([^"]*)"')
+ATTR_DESC_RE = re.compile(r'\bcontent-desc="([^"]*)"')
+ATTR_BOUNDS_RE = re.compile(r'\bbounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"')
 
 
 def _screen_bounds(driver):
@@ -19,42 +22,51 @@ def _screen_bounds(driver):
         return 1080, 2400
 
 
-def screen_labels(driver):
-    labels = {}
+def _screen_boxes(driver):
+    boxes = []
     try:
         src = driver.page_source
     except Exception:
-        return labels
+        return boxes
     w, h = _screen_bounds(driver)
-    for m in NODE_TEXT_RE.finditer(src):
-        label = html.unescape(m.group(1)).strip()
+    for m in TAG_RE.finditer(src):
+        tag = m.group(0)
+        b = ATTR_BOUNDS_RE.search(tag)
+        if not b:
+            continue
+        t = ATTR_TEXT_RE.search(tag)
+        label = t.group(1) if t else ''
+        if not label.strip():
+            d = ATTR_DESC_RE.search(tag)
+            label = d.group(1) if d else ''
+        label = html.unescape(label).strip()
         if not label:
             continue
-        x1, y1, x2, y2 = (int(m.group(i)) for i in range(2, 6))
+        x1, y1, x2, y2 = (int(b.group(i)) for i in range(1, 5))
         if x2 <= x1 or y2 <= y1:
             continue
         if y2 <= 0 or y1 >= h or x2 <= 0 or x1 >= w:
             continue
+        boxes.append((x1, y1, x2, y2, label))
+    return boxes
+
+
+def screen_text_boxes(driver):
+    return _screen_boxes(driver)
+
+
+def screen_labels(driver):
+    labels = {}
+    for x1, y1, x2, y2, label in _screen_boxes(driver):
         labels.setdefault(label, ((x1 + x2) // 2, (y1 + y2) // 2))
     return labels
 
 
 def screen_text_entries(driver):
     entries = []
-    try:
-        src = driver.page_source
-    except Exception:
-        return entries
-    w, h = _screen_bounds(driver)
     seen = set()
-    for m in NODE_TEXT_RE.finditer(src):
-        t = html.unescape(m.group(1)).strip()
+    for x1, y1, x2, y2, t in _screen_boxes(driver):
         if not t or len(t) > 200 or t in seen:
-            continue
-        x1, y1, x2, y2 = (int(m.group(i)) for i in range(2, 6))
-        if x2 <= x1 or y2 <= y1:
-            continue
-        if y2 <= 0 or y1 >= h or x2 <= 0 or x1 >= w:
             continue
         seen.add(t)
         entries.append((y1, x1, t))
